@@ -64,7 +64,8 @@ const options = reactive({
   maxAttempts: 10,
   startMode: "now",
   startTime: "",
-  delayMinutes: 5,
+  delayAmount: 5,
+  delayUnit: "minutes",
 });
 const browser = reactive({ checked: false, installed: true, path: "", install: { running: false, ok: null, message: "" } });
 const importDialog = reactive({ open: false, filename: "", content: "", courses: [], mode: "replace", newName: "" });
@@ -475,10 +476,11 @@ async function confirmRemovePlan() {
 }
 
 // --------------------------------------------------------------- runs
+const UNIT_SECONDS = { hours: 3600, minutes: 60, seconds: 1 };
+
 function scheduledEpoch() {
   if (options.startMode === "after") {
-    const minutes = Number(options.delayMinutes);
-    return Date.now() / 1000 + minutes * 60;
+    return Date.now() / 1000 + Number(options.delayAmount) * UNIT_SECONDS[options.delayUnit];
   }
   if (options.startMode !== "at" || !options.startTime) return null;
   const [hours, minutes, seconds = 0] = options.startTime.split(":").map(Number);
@@ -514,8 +516,8 @@ async function startRun() {
     activeTab.value = "login";
     return;
   }
-  if (options.startMode === "after" && !(Number(options.delayMinutes) > 0)) {
-    setNotice("Enter how many minutes to wait before bidding starts.", "error");
+  if (options.startMode === "after" && !(Number(options.delayAmount) > 0)) {
+    setNotice("Enter how long to wait before bidding starts.", "error");
     activeTab.value = "login";
     return;
   }
@@ -789,7 +791,10 @@ onUnmounted(() => {
         <h2 class="panel-title">Bidding options</h2>
         <label>When should bidding start?<select v-model="options.startMode"><option value="now">Immediately after login</option><option value="at">At a set clock time</option><option value="after">After a delay</option></select></label>
         <label v-if="options.startMode === 'at'">Bidding opens at<input v-model="options.startTime" type="time" step="1" /></label>
-        <label v-if="options.startMode === 'after'">Start after (minutes)<input v-model.number="options.delayMinutes" type="number" min="1" step="1" /></label>
+        <div v-if="options.startMode === 'after'" class="delay-row">
+          <label>Start after<input v-model.number="options.delayAmount" type="number" min="1" step="1" /></label>
+          <label>Unit<select v-model="options.delayUnit"><option value="hours">Hours</option><option value="minutes">Minutes</option><option value="seconds">Seconds</option></select></label>
+        </div>
         <p v-if="scheduledHint" class="helper warn-text">{{ scheduledHint }}</p>
 
         <template v-if="options.method === 'Playwright'">

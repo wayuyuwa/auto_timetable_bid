@@ -34,7 +34,7 @@ An educational project demonstrating web scraping and automation techniques usin
 - **Retry, scheduling and pre-flight**:
   - Starting again retries only the courses that are still missing
   - Optional retry on a timer until a class frees up
-  - Start immediately, at a set clock time, or after a delay (with a countdown).
+  - Start immediately, at a set clock time, or after a delay in hours, minutes or seconds (with a countdown).
     For a timed start the app logs in a minute early; if the portal still looks
     closed it keeps retrying only the login (never bidding) until shortly after
     the start time

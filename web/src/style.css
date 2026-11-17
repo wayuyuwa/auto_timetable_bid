@@ -199,6 +199,7 @@ input.invalid { border-color: var(--coral); box-shadow: 0 0 0 3px rgba(200, 92, 
 .login-error .hint { color: var(--ink); }
 .attempt-list { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 12px; }
 .link-button { padding: 0; border: 0; color: #7b3427; background: none; font-weight: 800; text-decoration: underline; }
+.delay-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .browser-box { padding: 12px 14px; border: 1px solid #e0c27a; border-radius: 6px; background: #fbf6e6; font-size: 13px; }
 .browser-box p { margin: 0 0 10px; }
 .empty-note { margin: 0; padding: 22px; border: 1px dashed #b6c8be; border-radius: 6px; color: var(--muted); text-align: center; font-size: 13px; }
