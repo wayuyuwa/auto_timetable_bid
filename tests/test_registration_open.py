@@ -188,7 +188,7 @@ class PreflightTests(RunnerCase):
     def test_reports_that_registration_is_open(self):
         status = self.run_preflight()
         texts = [check["text"] for check in status["preflight"]["checks"]]
-        self.assertIn("Registration is open.", texts)
+        self.assertIn("UTAR is open for registration.", texts)
         self.assertEqual([step["state"] for step in status["steps"]], ["ok", "ok", "ok", "ok"])
 
     def test_closed_registration_is_a_warning_and_skips_the_class_checks(self):

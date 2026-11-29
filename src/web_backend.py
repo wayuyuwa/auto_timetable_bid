@@ -232,7 +232,8 @@ class DesktopApi:
         """Start a registration run.
 
         options: fallback_mode ("auto" | "ask"), auto_retry_seconds, max_attempts,
-        tabs (1-5 browser tabs bidding together, Playwright only),
+        tabs (1-5 browser tabs bidding together, Playwright only, experimental),
+        keep_browser_open (default True; a shown Playwright browser stays open and logged in when the run ends),
         start_at (epoch seconds for a scheduled start). Courses that are already
         registered are skipped, so starting again retries only what is missing.
         """
@@ -295,6 +296,12 @@ class DesktopApi:
             runner.cancel()
         if thread is not None and thread.is_alive():
             thread.join(timeout=20)
+        try:
+            from .scrapers.playwright_scraper import close_kept_browser
+
+            close_kept_browser()  # the app is closing: close the browser left open
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Could not close the kept browser: %s", error)
 
 
 def run():

@@ -137,7 +137,7 @@ class PreflightTabsTests(RunnerCase):
         self.assertEqual([step["id"] for step in status["steps"]],
                          ["login", "registered", "tabs", "plans", "clashes"])
         self.assertEqual([step["state"] for step in status["steps"]], ["ok"] * 5)
-        self.assertIn("3 browser tabs stay logged in together.",
+        self.assertIn("3 browser tabs stay logged in.",
                       [check["text"] for check in status["preflight"]["checks"]])
 
     @unittest.skipUnless(CHROMIUM, "Playwright Chromium is not installed")

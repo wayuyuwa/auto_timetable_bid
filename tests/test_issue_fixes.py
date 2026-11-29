@@ -92,7 +92,7 @@ class LoginTests(RunnerCase):
         runner.run("2103370", "pw")
         texts = [entry["text"] for entry in runner.board.snapshot()["log"]]
         self.assertTrue(any("Logging in" in text for text in texts), texts)
-        self.assertIn("All courses registered successfully.", texts)
+        self.assertIn("All courses are registered.", texts)
 
 
 class AccountRefusedTests(RunnerCase):

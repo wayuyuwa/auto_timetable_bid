@@ -41,6 +41,21 @@ logger = setup_logger(__name__)
 # How long cleanup() waits for an in-flight browser operation before giving up.
 CLEANUP_WAIT_SECONDS = 15
 
+_KEPT = []  # scrapers whose browser was left open after a run (keep browser open)
+_KEPT_LOCK = threading.Lock()
+
+
+def close_kept_browser():
+    """Close every browser that was left open after a run."""
+    with _KEPT_LOCK:
+        kept = list(_KEPT)
+        _KEPT.clear()
+    for scraper in kept:
+        try:
+            scraper.cleanup()
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Could not close the kept browser: %s", error)
+
 
 class SessionExpired(RuntimeError):
     """The portal ended the session (it answers with its sessionExpired page).
@@ -146,6 +161,16 @@ class PlaywrightScraper:
 
     def is_cancelled(self) -> bool:
         return self._cancellation_token.is_set()
+
+    def browser_closed(self) -> bool:
+        """True when the browser window was closed (or crashed) while this scraper still needs it.
+        Reads local flags only, so it is safe to call while the owner thread is busy."""
+        if self._is_cleaning_up or self.page is None or self.browser is None:
+            return False
+        try:
+            return (not self.browser.is_connected()) or self.page.is_closed()
+        except Exception:  # noqa: BLE001
+            return False
 
     def is_logged_in(self) -> bool:
         return self._is_logged_in
@@ -674,6 +699,37 @@ class PlaywrightScraper:
             results.append(message)
             success = success and course_success
         return "\n".join(results), success
+
+    @_on_owner_thread
+    def _check_login_state(self) -> bool:
+        """Leave the browser on the registration page with a valid session (log in again if needed)."""
+        self.reset_cancellation()
+        if not self.page or not self.student_id:
+            return False
+        try:
+            for other in list(self.context.pages):
+                if other is not self.page:
+                    other.close()
+            self._with_relogin(lambda: self._open(COURSE_REGISTRATION_URL))
+            self._is_logged_in = True
+            return True
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Could not confirm the browser is logged in: %s", error)
+            return False
+
+    def park(self) -> bool:
+        """Keep the browser open after a run, logged in. Returns True when it is logged in.
+        The scraper is remembered until close_kept_browser() (next run or app exit)."""
+        if not self.page:
+            return False
+        logged_in = False
+        try:
+            logged_in = self._check_login_state()
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Could not keep the browser logged in: %s", error)
+        with _KEPT_LOCK:
+            _KEPT.append(self)
+        return logged_in
 
     def cleanup(self):
         """Close the browser on its owner thread; safe to call from any thread."""

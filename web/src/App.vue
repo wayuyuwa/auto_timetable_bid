@@ -5,10 +5,10 @@ let api = window.pywebview?.api;
 const bridgeReady = ref(Boolean(api));
 const TABS = [
   { id: "courses", label: "Courses" },
-  { id: "login", label: "Login & settings" },
-  { id: "preflight", label: "Pre-flight" },
-  { id: "run", label: "Registration" },
-  { id: "logs", label: "Logs" },
+  { id: "login", label: "Settings" },
+  { id: "preflight", label: "Test" },
+  { id: "run", label: "Progress" },
+  { id: "logs", label: "Log" },
 ];
 const activeTab = ref("courses");
 const plans = ref([{ name: "Plan A", courses: [] }]);
@@ -57,6 +57,7 @@ const showPassword = ref(false);
 const options = reactive({
   method: "BeautifulSoup",
   browserVisible: true,
+  keepBrowserOpen: true,
   tabs: 1,
   fallbackMode: "auto",
   autoRetry: false,
@@ -113,19 +114,19 @@ const successCount = computed(() => resultList.value.filter((result) => result.s
 const failedCount = computed(() => resultList.value.filter((result) => result.status === "failed").length);
 const hasMissing = computed(() => !status.running && status.kind === "run" && failedCount.value > 0);
 const startLabel = computed(() => {
-  if (status.running) return status.kind === "preflight" ? "Pre-flight in progress" : "Registration in progress";
+  if (status.running) return status.kind === "preflight" ? "Testing..." : "Registering...";
   return hasMissing.value ? "Retry missing courses" : "Start registration";
 });
 const proposalOpen = computed(() => status.phase === "awaiting_choice" && Boolean(status.proposal));
 const creditText = computed(() => {
   if (!status.credit?.total && !status.credit?.max) return "";
-  return `${status.credit.total || "?"} of ${status.credit.max || "?"} credit hours`;
+  return `${status.credit.total || "?"} of ${status.credit.max || "?"} credit hours used`;
 });
 const PHASES = {
-  idle: "Ready", login: "Logging in", scheduled: "Waiting for scheduled start", preflight: "Pre-flight",
-  verifying: "Checking registered courses", bidding: "Bidding", awaiting_choice: "Waiting for your choice",
-  waiting_retry: "Waiting to retry", waiting_open: "Waiting for registration to open", complete: "Done", preflight_done: "Pre-flight done",
-  error: "Needs attention", cancelled: "Cancelled",
+  idle: "Ready", login: "Logging in", scheduled: "Waiting for start time", preflight: "Testing",
+  verifying: "Checking", bidding: "Registering", awaiting_choice: "Your turn to choose",
+  waiting_retry: "Waiting to try again", waiting_open: "Waiting for UTAR to open", complete: "Done", preflight_done: "Test done",
+  error: "Needs attention", cancelled: "Stopped",
 };
 const phaseLabel = computed(() => (status.running && status.stopping ? "Stopping..." : PHASES[status.phase] || status.phase));
 const ELAPSED_THRESHOLD_S = 3;
@@ -161,8 +162,8 @@ const loginProgress = computed(() => (status.running && status.phase === "login"
 const credentialsRejected = computed(() => Boolean(rejectedCredentials.value
   && rejectedCredentials.value.id === credentials.studentId && rejectedCredentials.value.pw === credentials.password));
 const scheduledHint = computed(() => {
-  if (options.startMode === "at") return "The app logs in about a minute before this time and bids at the time. Keep the app open and the computer awake until then.";
-  if (options.startMode === "after") return "The countdown starts when you click Start. Keep the app open and the computer awake until bidding starts.";
+  if (options.startMode === "at") return "The app logs in 1 minute before this time. Then it registers at this time. Keep the app open and the computer on.";
+  if (options.startMode === "after") return "The countdown starts when you click Start. Keep the app open and the computer on.";
   return "";
 });
 
@@ -170,7 +171,7 @@ function formatSlots(slots = {}) {
   return Object.entries(slots)
     .filter(([, values]) => values?.length)
     .map(([type, values]) => `${type} ${values.join(", ")}`)
-    .join("  ·  ") || "Any available slot";
+    .join("  ·  ") || "Any slot";
 }
 
 function formatSessions(sessions = []) {
@@ -197,12 +198,12 @@ function stepTime(step) {
   return step.state === "running" || seconds >= 1 ? clock(seconds) : "";
 }
 
-const STEP_LABELS = { pending: "Waiting", running: "Running", ok: "Done", warn: "Warning", error: "Failed", skipped: "Skipped" };
+const STEP_LABELS = { pending: "Waiting", running: "Running", ok: "Done", warn: "Check this", error: "Failed", skipped: "Skipped" };
 
 // --------------------------------------------------------------- backend calls
 async function callApi(method, ...args) {
   if (!api || typeof api[method] !== "function") {
-    throw new Error("The desktop bridge is not available. Start the Python application instead of the Vue dev page.");
+    throw new Error("The app is not connected. Open it with UnitRegTimetable.exe.");
   }
   return api[method](...args);
 }
@@ -227,7 +228,7 @@ async function loadCredentials() {
     credentials.remember = saved.remember;
     credentials.secure = saved.secure_storage;
   } catch (error) {
-    setNotice(`Saved login could not be loaded: ${error.message}`, "error");
+    setNotice(`Could not load your saved login: ${error.message}`, "error");
   } finally {
     credentialsLoaded = true;
   }
@@ -237,7 +238,7 @@ async function persistCredentials() {
   try {
     await callApi("save_credentials", credentials.studentId, credentials.password, credentials.remember);
   } catch (error) {
-    setNotice(`Login could not be saved: ${error.message}`, "error");
+    setNotice(`Could not save your login: ${error.message}`, "error");
   }
 }
 
@@ -264,7 +265,7 @@ async function refreshBrowser() {
 async function installBrowser() {
   try {
     Object.assign(browser, await callApi("install_browser"));
-    setNotice("Downloading the browser for the Playwright method. This can take a few minutes.", "info");
+    setNotice("Downloading the browser. This can take a few minutes.", "info");
   } catch (error) {
     setNotice(error.message, "error");
   }
@@ -309,7 +310,7 @@ async function saveCourseDialog() {
   const code = courseForm.code.trim().toUpperCase();
   const name = courseForm.name.trim();
   if (!code || !name) {
-    setNotice("Course code and course name are required.", "error");
+    setNotice("Type a course code and a course name.", "error");
     return;
   }
   const duplicate = courses.value.some((course) => course.code === code && course !== courseBeingEdited.value);
@@ -321,7 +322,7 @@ async function saveCourseDialog() {
   const tutorial = parseSlotInput(courseForm.tutorial);
   const practical = parseSlotInput(courseForm.practical);
   if (!lecture || !tutorial || !practical) {
-    setNotice("Slot numbers must be comma-separated numbers, such as 1, 2, 3.", "error");
+    setNotice("Type slot numbers like 1, 2, 3.", "error");
     return;
   }
   const nextCourse = { code, name, slots: { L: lecture, T: tutorial, P: practical } };
@@ -355,7 +356,7 @@ const IMPORT_TYPES = [".txt", ".json"];
 async function startImport(file) {
   if (!file) return;
   if (!IMPORT_TYPES.some((extension) => file.name.toLowerCase().endsWith(extension))) {
-    setNotice(`${file.name} is not supported. Import a UTAR timetable .txt file or a .json course list.`, "error");
+    setNotice(`Cannot use ${file.name}. Use a .txt or .json file.`, "error");
     return;
   }
   try {
@@ -385,7 +386,7 @@ async function confirmImport() {
   const { filename, content, mode } = importDialog;
   const newName = importDialog.newName.trim();
   if (mode === "new" && !newName) {
-    setNotice("Give the new plan a name.", "error");
+    setNotice("Type a name for the new plan.", "error");
     return;
   }
   try {
@@ -394,7 +395,7 @@ async function confirmImport() {
     if (mode === "new") activePlan.value = updated.length - 1;
     selectedCode.value = courses.value[0]?.code || "";
     importDialog.open = false;
-    const where = mode === "new" ? ` into new plan ${plans.value[activePlan.value].name}` : "";
+    const where = mode === "new" ? ` into ${plans.value[activePlan.value].name}` : "";
     setNotice(`Loaded ${importDialog.courses.length} course(s) from ${filename}${where}.`, "success");
   } catch (error) {
     setNotice(error.message, "error");
@@ -423,10 +424,10 @@ async function onDrop(event) {
   dragActive.value = false;
   const files = Array.from(event.dataTransfer.files || []);
   if (!files.length) {
-    setNotice("Nothing was dropped. Drag a timetable .txt or .json file onto the course list.", "error");
+    setNotice("No file was dropped. Drop a .txt or .json file here.", "error");
     return;
   }
-  if (files.length > 1) setNotice(`Importing ${files[0].name} only; drop one file at a time.`, "info");
+  if (files.length > 1) setNotice(`Using ${files[0].name} only. Drop one file at a time.`, "info");
   await startImport(files[0]);
 }
 
@@ -435,7 +436,7 @@ async function onDrop(event) {
 function blockWindowDrop(event) {
   if (!hasFiles(event)) return;
   event.preventDefault();
-  if (event.type === "drop") setNotice("Drop the file on the course list (Courses tab) to import it.", "info");
+  if (event.type === "drop") setNotice("Drop the file on the Courses tab.", "info");
 }
 
 // --------------------------------------------------------------- plans
@@ -448,7 +449,7 @@ async function addPlan() {
   const letter = String.fromCharCode(65 + plans.value.length);
   plans.value.push({ name: `Plan ${letter}`, courses: [] });
   selectPlan(plans.value.length - 1);
-  await savePlans(`Plan ${letter} added. It is used only if the plans before it cannot be completed.`);
+  await savePlans(`Plan ${letter} added. It is used only if the plans before it do not work.`);
 }
 
 function openPlanDialog() {
@@ -459,7 +460,7 @@ function openPlanDialog() {
 async function savePlanName() {
   const name = planNameDraft.value.trim();
   if (!name) {
-    setNotice("Give the plan a name.", "error");
+    setNotice("Type a name for the plan.", "error");
     return;
   }
   plans.value[activePlan.value].name = name;
@@ -492,12 +493,12 @@ function scheduledEpoch() {
 
 function credentialsReady() {
   if (!credentials.studentId || !credentials.password) {
-    setNotice("Enter your student ID and password first.", "error");
+    setNotice("Type your student ID and password first.", "error");
     activeTab.value = "login";
     return false;
   }
   if (credentialsRejected.value) {
-    setNotice("UTAR rejected this student ID or password. Correct it in Login & settings before starting.", "error");
+    setNotice("UTAR said this student ID or password is wrong. Fix it in Settings.", "error");
     activeTab.value = "login";
     return false;
   }
@@ -507,17 +508,17 @@ function credentialsReady() {
 async function startRun() {
   if (!credentialsReady()) return;
   if (!totalCourses.value) {
-    setNotice("Add or import at least one course first.", "error");
+    setNotice("Add at least one course first.", "error");
     activeTab.value = "courses";
     return;
   }
   if (options.startMode === "at" && !options.startTime) {
-    setNotice("Choose the time bidding should start.", "error");
+    setNotice("Choose the time to start.", "error");
     activeTab.value = "login";
     return;
   }
   if (options.startMode === "after" && !(Number(options.delayAmount) > 0)) {
-    setNotice("Enter how long to wait before bidding starts.", "error");
+    setNotice("Type how long to wait.", "error");
     activeTab.value = "login";
     return;
   }
@@ -526,6 +527,7 @@ async function startRun() {
     auto_retry_seconds: options.autoRetry ? Number(options.retrySeconds) || 0 : 0,
     max_attempts: options.autoRetry ? Number(options.maxAttempts) || 0 : 0,
     tabs: options.method === "Playwright" ? Number(options.tabs) || 1 : 1,
+    keep_browser_open: options.keepBrowserOpen,
     start_at: scheduledEpoch(),
   };
   try {
@@ -533,8 +535,8 @@ async function startRun() {
     await callApi("start", credentials.studentId, credentials.password, options.method, !options.browserVisible, runOptions);
     activeTab.value = "run";
     setNotice(runOptions.start_at
-      ? `Scheduled for ${formatTime(runOptions.start_at)}. Keep the app open until bidding starts.`
-      : "Login started. You can follow each course on the Registration tab.", "info");
+      ? `Will start at ${formatTime(runOptions.start_at)}. Keep the app open.`
+      : "Started. See each course on the Progress tab.", "info");
   } catch (error) {
     setNotice(error.message, "error");
   }
@@ -545,11 +547,11 @@ async function runPreflight() {
   try {
     loginError.value = null;
     await callApi("preflight", credentials.studentId, credentials.password, options.method, !options.browserVisible,
-      { tabs: options.method === "Playwright" ? Number(options.tabs) || 1 : 1 });
+      { tabs: options.method === "Playwright" ? Number(options.tabs) || 1 : 1, keep_browser_open: options.keepBrowserOpen });
     activeTab.value = "preflight";
     setNotice(totalCourses.value
-      ? "Pre-flight check started. Nothing will be registered."
-      : "Pre-flight check started: checking login only (no course plan yet).", "info");
+      ? "Test started. No course will be registered."
+      : "Test started. Only the login is checked, because you have no courses yet.", "info");
   } catch (error) {
     setNotice(error.message, "error");
   }
@@ -558,7 +560,7 @@ async function runPreflight() {
 async function stopRun() {
   try {
     Object.assign(status, await callApi("cancel"));
-    setNotice("Stopping... the current network step will finish safely first.", "info");
+    setNotice("Stopping... this takes a few seconds.", "info");
   } catch (error) {
     setNotice(error.message, "error");
   }
@@ -583,13 +585,13 @@ async function openLogsFolder() {
 
 const FINAL_TYPES = { complete: "success", preflight_done: "success", error: "error", cancelled: "info" };
 const LOGIN_TITLES = {
-  invalid_credentials: "UTAR rejected the student ID or password",
-  portal_closed: "Logged in, but UTAR closed the session at once",
-  portal_unavailable: "The portal did not respond properly",
-  browser_missing: "The Playwright browser is not installed",
-  account_not_allowed: "UTAR refused this account",
-  multiple_tabs: "UTAR ended the session: the account is open in another tab or window",
-  login: "Login failed",
+  invalid_credentials: "Wrong student ID or password",
+  portal_closed: "UTAR logged you out at once",
+  portal_unavailable: "UTAR did not answer",
+  browser_missing: "The browser is not installed",
+  account_not_allowed: "UTAR does not allow this account",
+  multiple_tabs: "This account is open somewhere else",
+  login: "Could not log in",
 };
 
 function handleFinished(next) {
@@ -679,14 +681,14 @@ onUnmounted(() => {
           <span class="run-chip-label">{{ phaseLabel }}</span>
           <span v-if="loginProgress" class="run-chip-extra">{{ loginProgress }}</span>
           <span v-if="countdownText" class="run-chip-extra">{{ countdownText }}</span>
-          <span v-if="elapsedText && (status.running || status.ended_at)" class="run-chip-time" title="Elapsed time">{{ elapsedText }}</span>
+          <span v-if="elapsedText && (status.running || status.ended_at)" class="run-chip-time" title="Time used">{{ elapsedText }}</span>
         </span>
-        <button v-if="!status.running" class="quiet-action compact" @click="runPreflight">Run pre-flight check</button>
+        <button v-if="!status.running" class="quiet-action compact" @click="runPreflight">Test first</button>
         <button v-if="!status.running" class="primary-action compact" @click="startRun">{{ startLabel }}</button>
-        <button v-else class="quiet-action compact danger" :disabled="status.stopping" @click="stopRun">{{ status.stopping ? "Stopping..." : "Stop safely" }}</button>
+        <button v-else class="quiet-action compact danger" :disabled="status.stopping" @click="stopRun">{{ status.stopping ? "Stopping..." : "Stop" }}</button>
       </div>
     </header>
-    <p v-if="!bridgeReady" class="bridge-warning">Waiting for the desktop bridge. If this stays, start the app with UnitRegTimetable.exe or main.py.</p>
+    <p v-if="!bridgeReady" class="bridge-warning">The app is not connected. Open it with UnitRegTimetable.exe.</p>
 
     <nav class="tabs" role="tablist" aria-label="Sections">
       <button v-for="tab in TABS" :key="tab.id" role="tab" class="tab" :class="{ active: activeTab === tab.id }" :aria-selected="activeTab === tab.id" @click="activeTab = tab.id">
@@ -705,34 +707,34 @@ onUnmounted(() => {
     <!-- ============================================================ Courses -->
     <section v-show="activeTab === 'courses'" class="panel course-panel drop-zone" :class="{ dragging: dragActive }" role="tabpanel" @dragover="onDragOver" @dragenter="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
       <div class="panel-heading">
-        <h2>Course plan <span class="count-badge">{{ courses.length }}</span></h2>
+        <h2>My courses <span class="count-badge">{{ courses.length }}</span></h2>
         <div class="toolbar">
-          <button title="Import a timetable or JSON file" @click="fileInput?.click()">Import file</button>
+          <button title="Load courses from a file" @click="fileInput?.click()">Import file</button>
           <input ref="fileInput" class="visually-hidden" type="file" accept=".txt,.json" @change="importFile" />
           <button title="Add a course" @click="openCourseDialog()">Add course</button>
         </div>
       </div>
-      <div v-if="dragActive" class="drop-overlay">Drop a timetable .txt or .json file to import it</div>
+      <div v-if="dragActive" class="drop-overlay">Drop the file here</div>
 
       <div class="plan-tabs" role="tablist" aria-label="Timetable plans">
         <button v-for="(plan, index) in plans" :key="index" role="tab" class="plan-tab" :class="{ active: index === activePlan }" :aria-selected="index === activePlan" @click="selectPlan(index)">
           {{ plan.name }}<span class="plan-count">{{ plan.courses.length }}</span>
         </button>
-        <button class="plan-tab add" title="Add a backup timetable" @click="addPlan">Add plan</button>
+        <button class="plan-tab add" title="Add a backup plan" @click="addPlan">Add plan</button>
         <span class="plan-tools">
           <button title="Rename this plan" @click="openPlanDialog">Rename</button>
           <button v-if="plans.length > 1" class="text-danger" title="Remove this plan" @click="removePlanDialogOpen = true">Remove plan</button>
         </span>
       </div>
-      <p v-if="plans.length > 1" class="helper plan-helper">Plans are tried in order. A later plan is used only for courses still missing, and only where the class is free and does not clash with what you already hold.</p>
+      <p v-if="plans.length > 1" class="helper plan-helper">Plans are tried in order. A later plan only adds courses you still do not have. It skips classes that are full or clash with your timetable.</p>
 
       <div v-if="!courses.length" class="empty-state">
         <strong>Your course list is empty.</strong>
-        <span>Import a timetable file, drag one here, or add your first course.</span>
+        <span>Import a file, drop one here, or add a course.</span>
       </div>
       <div v-else class="management-table-wrap">
         <table class="management-table">
-          <thead><tr><th>Code</th><th>Course</th><th>Preferred slots</th><th>Outcome</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Code</th><th>Course</th><th>Slots you want</th><th>Result</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             <tr v-for="course in courses" :key="course.code" :class="{ selected: selectedCode === course.code }" @click="selectedCode = course.code">
               <td class="course-code">{{ course.code }}</td>
@@ -747,7 +749,7 @@ onUnmounted(() => {
           </tbody>
         </table>
       </div>
-      <p class="helper">Drag a timetable .txt or .json file onto this panel, or use Import file. Changes save automatically.</p>
+      <p class="helper">Drop a .txt or .json file here, or click Import file. Changes are saved for you.</p>
     </section>
 
     <!-- ============================================================ Login & settings -->
@@ -758,12 +760,12 @@ onUnmounted(() => {
           <div class="login-error-head"><strong>{{ loginError.title }}</strong><button type="button" class="link-button" @click="loginError = null">Dismiss</button></div>
           <p>{{ loginError.message }}</p>
           <ol v-if="loginError.reasons.length > 1" class="attempt-list"><li v-for="(reason, index) in loginError.reasons" :key="index">{{ reason }}</li></ol>
-          <p v-if="loginError.kind === 'invalid_credentials'" class="hint">Correct the student ID or password below; Start is blocked until you change them.</p>
-          <p v-else-if="loginError.kind === 'portal_closed'" class="hint">This usually means course registration is not open yet. Use a scheduled start: the app keeps retrying the login (never bidding) until shortly after the start time.</p>
-          <p v-else-if="loginError.kind === 'account_not_allowed'" class="hint">The student ID and password were accepted, but UTAR will not let this account into course registration. The reason above is UTAR's own message; it has to be resolved with UTAR (faculty officer or academic adviser). The app cannot bypass it, and retrying will not help until it is resolved.</p>
-          <p v-else-if="loginError.kind === 'browser_missing'" class="hint">Install the browser below, or switch the connection method to BeautifulSoup.</p>
+          <p v-if="loginError.kind === 'invalid_credentials'" class="hint">Fix the student ID or password below. You cannot start until you change them.</p>
+          <p v-else-if="loginError.kind === 'portal_closed'" class="hint">UTAR is probably not open for registration yet. Choose a start time in Bidding options. The app will keep trying to log in until then.</p>
+          <p v-else-if="loginError.kind === 'account_not_allowed'" class="hint">Your password is right, but UTAR does not let this account register. The reason is above. Ask UTAR (your faculty officer or academic adviser). Trying again will not help.</p>
+          <p v-else-if="loginError.kind === 'browser_missing'" class="hint">Install the browser below, or choose BeautifulSoup as the connection.</p>
         </div>
-        <label>Student ID<input v-model.trim="credentials.studentId" :class="{ invalid: credentialsRejected }" autocomplete="username" placeholder="e.g. 2103370" /></label>
+        <label>Student ID<input v-model.trim="credentials.studentId" :class="{ invalid: credentialsRejected }" autocomplete="username" placeholder="Example: 2103370" /></label>
         <div class="field">
           <label for="password-input">Password</label>
           <div class="password-field">
@@ -771,16 +773,17 @@ onUnmounted(() => {
             <button type="button" class="reveal-button" :aria-pressed="showPassword" :title="showPassword ? 'Hide the typed text' : 'Show the typed text'" @mousedown.prevent @click="showPassword = !showPassword">{{ showPassword ? "Hide" : "Show" }}</button>
           </div>
         </div>
-        <label class="toggle-label"><span>Remember on this computer</span><input v-model="credentials.remember" type="checkbox" /><span class="toggle"></span></label>
-        <p class="helper">{{ credentials.secure ? "The password is encrypted with your Windows account (DPAPI) before it is saved; it is never written to logs." : "Secure storage is not available here, so only the student ID is remembered." }}</p>
+        <label class="toggle-label"><span>Remember me on this computer</span><input v-model="credentials.remember" type="checkbox" /><span class="toggle"></span></label>
+        <p class="helper">{{ credentials.secure ? "Your password is locked with your Windows account before it is saved." : "This computer cannot lock passwords, so only your student ID is remembered." }}</p>
 
-        <h3 class="sub-title">Connection</h3>
+        <h3 class="sub-title">How to connect</h3>
         <div class="field-row">
-          <label>Connection method<select v-model="options.method"><option>BeautifulSoup</option><option>Playwright</option></select></label>
-          <label v-if="options.method === 'Playwright'" class="toggle-label"><span>Browser visible</span><input v-model="options.browserVisible" type="checkbox" /><span class="toggle"></span></label>
+          <label>Connection<select v-model="options.method"><option>BeautifulSoup</option><option>Playwright</option></select></label>
+          <label v-if="options.method === 'Playwright'" class="toggle-label"><span>Show the browser</span><input v-model="options.browserVisible" type="checkbox" /><span class="toggle"></span></label>
+          <label v-if="options.method === 'Playwright' && options.browserVisible" class="toggle-label"><span>Keep the browser open</span><input v-model="options.keepBrowserOpen" type="checkbox" /><span class="toggle"></span></label>
         </div>
         <div v-if="options.method === 'Playwright' && browser.checked && !browser.installed" class="browser-box">
-          <p><strong>The Playwright browser is not installed.</strong> It is a one-time download of about 150 MB to {{ browser.path }}.</p>
+          <p><strong>The browser is not installed.</strong> Download it once (about 150 MB).</p>
           <button type="button" class="primary-action compact" :disabled="browser.install.running" @click="installBrowser">{{ browser.install.running ? "Installing..." : "Install browser" }}</button>
           <p v-if="browser.install.message" class="helper">{{ browser.install.message }}</p>
         </div>
@@ -789,35 +792,35 @@ onUnmounted(() => {
 
       <div class="panel">
         <h2 class="panel-title">Bidding options</h2>
-        <label>When should bidding start?<select v-model="options.startMode"><option value="now">Immediately after login</option><option value="at">At a set clock time</option><option value="after">After a delay</option></select></label>
-        <label v-if="options.startMode === 'at'">Bidding opens at<input v-model="options.startTime" type="time" step="1" /></label>
+        <label>When to start<select v-model="options.startMode"><option value="now">Right away</option><option value="at">At a time</option><option value="after">After a wait</option></select></label>
+        <label v-if="options.startMode === 'at'">Start at<input v-model="options.startTime" type="time" step="1" /></label>
         <div v-if="options.startMode === 'after'" class="delay-row">
-          <label>Start after<input v-model.number="options.delayAmount" type="number" min="1" step="1" /></label>
+          <label>Wait<input v-model.number="options.delayAmount" type="number" min="1" step="1" /></label>
           <label>Unit<select v-model="options.delayUnit"><option value="hours">Hours</option><option value="minutes">Minutes</option><option value="seconds">Seconds</option></select></label>
         </div>
         <p v-if="scheduledHint" class="helper warn-text">{{ scheduledHint }}</p>
 
         <template v-if="options.method === 'Playwright'">
-          <label>Browser tabs bidding together<select v-model.number="options.tabs"><option :value="1">1 (one course after another)</option><option v-for="n in [2, 3, 4, 5]" :key="n" :value="n">{{ n }} tabs</option></select></label>
-          <p v-if="options.tabs > 1" class="helper">Several courses are bid at the same moment, one tab each, on the same login. Run the pre-flight check first: it tests that the portal keeps all tabs logged in.</p>
+          <label>Browser tabs (experimental)<select v-model.number="options.tabs"><option :value="1">1 tab (one course at a time)</option><option v-for="n in [2, 3, 4, 5]" :key="n" :value="n">{{ n }} tabs</option></select></label>
+          <p v-if="options.tabs > 1" class="helper">Experimental. Each tab registers one course at the same time. It may not work on the real UTAR site. Click Test first to check.</p>
         </template>
 
-        <label>If a plan cannot be completed<select v-model="options.fallbackMode"><option value="auto">Use the next plan automatically</option><option value="ask">Ask me what to bid first</option></select></label>
-        <label class="toggle-label"><span>Retry until registered</span><input v-model="options.autoRetry" type="checkbox" /><span class="toggle"></span></label>
+        <label>If a plan does not work<select v-model="options.fallbackMode"><option value="auto">Use the next plan</option><option value="ask">Ask me first</option></select></label>
+        <label class="toggle-label"><span>Try again until done</span><input v-model="options.autoRetry" type="checkbox" /><span class="toggle"></span></label>
         <div v-if="options.autoRetry" class="field-row">
-          <label>Retry every (seconds)<input v-model.number="options.retrySeconds" type="number" min="5" /></label>
-          <label>Stop after (attempts)<input v-model.number="options.maxAttempts" type="number" min="1" /></label>
+          <label>Try again every (seconds)<input v-model.number="options.retrySeconds" type="number" min="5" /></label>
+          <label>Give up after (tries)<input v-model.number="options.maxAttempts" type="number" min="1" /></label>
         </div>
-        <p class="helper">Courses already registered are skipped, so starting again only retries what is missing.</p>
+        <p class="helper">Courses you already have are skipped. Starting again only tries the missing ones.</p>
       </div>
     </section>
 
     <!-- ============================================================ Pre-flight -->
     <section v-show="activeTab === 'preflight'" class="panel" role="tabpanel">
       <div class="panel-heading">
-        <h2>Pre-flight check</h2>
+        <h2>Test</h2>
       </div>
-      <p class="helper top">Logs in and checks your plans without registering anything. It also works with no course plan, to test the login on its own.</p>
+      <p class="helper top">Logs in and checks your courses. It does not register anything. You can also use it with no courses, to test your login.</p>
       <ol v-if="status.kind === 'preflight' && status.steps.length" class="step-list">
         <li v-for="step in status.steps" :key="step.id" class="step" :class="step.state">
           <span class="step-state"><span v-if="step.state === 'running'" class="spinner" aria-hidden="true"></span>{{ STEP_LABELS[step.state] }}</span>
@@ -825,11 +828,11 @@ onUnmounted(() => {
           <span class="step-time">{{ stepTime(step) }}</span>
         </li>
       </ol>
-      <p v-else class="empty-note">No pre-flight check has run yet.</p>
+      <p v-else class="empty-note">No test yet.</p>
       <div v-if="status.preflight && status.kind === 'preflight'" class="preflight">
-        <h3>Findings</h3>
+        <h3>Results</h3>
         <ul>
-          <li v-for="(check, index) in status.preflight.checks" :key="index" :class="check.level"><span class="check-level">{{ { ok: "OK", info: "Note", warn: "Warning", error: "Problem" }[check.level] }}</span>{{ check.text }}</li>
+          <li v-for="(check, index) in status.preflight.checks" :key="index" :class="check.level"><span class="check-level">{{ { ok: "OK", info: "Note", warn: "Check this", error: "Problem" }[check.level] }}</span>{{ check.text }}</li>
         </ul>
       </div>
     </section>
@@ -838,24 +841,24 @@ onUnmounted(() => {
     <section v-show="activeTab === 'run'" class="run-grid" role="tabpanel">
       <div class="panel progress-panel">
         <div class="panel-heading progress-heading">
-          <h2>Registration progress</h2>
-          <div class="progress-summary"><strong>{{ successCount }}</strong><span>registered</span><strong class="failed-number">{{ failedCount }}</strong><span>needs attention</span></div>
+          <h2>Progress</h2>
+          <div class="progress-summary"><strong>{{ successCount }}</strong><span>registered</span><strong class="failed-number">{{ failedCount }}</strong><span>need attention</span></div>
         </div>
         <div class="progress-track"><span :style="{ width: `${status.total ? (status.completed / status.total) * 100 : 0}%` }"></span></div>
-        <p v-if="status.running && status.phase === 'scheduled'" class="helper warn-text">Waiting for the scheduled start. Keep the app open and the computer awake.</p>
-        <p v-if="status.running && status.phase === 'waiting_open'" class="helper warn-text">Checked {{ status.open_checks }} time(s), last at {{ status.last_check_at ? formatTime(status.last_check_at) : '-' }}. Bidding starts as soon as it opens. Keep the app open and the computer awake.</p>
+        <p v-if="status.running && status.phase === 'scheduled'" class="helper warn-text">Waiting for the start time. Keep the app open and the computer on.</p>
+        <p v-if="status.running && status.phase === 'waiting_open'" class="helper warn-text">UTAR is not open yet. Checked {{ status.open_checks }} time(s), last at {{ status.last_check_at ? formatTime(status.last_check_at) : '-' }}. Starts as soon as it opens. Keep the app open and the computer on.</p>
         <ul v-if="resultList.length" class="result-list">
           <li v-for="result in resultList" :key="result.code"><span class="course-code">{{ result.code }}</span><span class="row-status" :class="result.status">{{ result.label }}</span><span class="outcome-detail">{{ resultDetail(result) }}</span></li>
         </ul>
-        <p v-else class="empty-note">No registration has run yet. Click Start registration when you are ready.</p>
+        <p v-else class="empty-note">Nothing has run yet. Click Start registration when you are ready.</p>
       </div>
 
       <div v-if="status.registered.length || creditText" class="panel registered-panel">
         <div class="panel-heading progress-heading">
-          <h2>Confirmed by UTAR <span class="count-badge">{{ status.registered.length }}</span></h2>
+          <h2>Registered at UTAR <span class="count-badge">{{ status.registered.length }}</span></h2>
           <div v-if="creditText" class="credit-meter">{{ creditText }}</div>
         </div>
-        <p v-if="!status.registered.length" class="helper">UTAR shows no registered courses yet.</p>
+        <p v-if="!status.registered.length" class="helper">You have no registered courses yet.</p>
         <div v-else class="registered-list">
           <article v-for="course in status.registered" :key="course.code" class="registered-card">
             <header><span class="course-code">{{ course.code }}</span><span class="registered-name">{{ course.name }}</span><span class="registered-credit">{{ course.credit_hours }} CH</span></header>
@@ -865,17 +868,17 @@ onUnmounted(() => {
             </ul>
           </article>
         </div>
-        <p class="helper">Read from UTAR's own registration page after each plan, so it shows what is really registered.</p>
+        <p class="helper">This list comes from UTAR, so it is what you really have.</p>
       </div>
     </section>
 
     <!-- ============================================================ Logs -->
     <section v-show="activeTab === 'logs'" class="panel" role="tabpanel">
       <div class="panel-heading">
-        <h2>Activity log</h2>
-        <button class="quiet-action compact" @click="openLogsFolder">Open logs folder</button>
+        <h2>Log</h2>
+        <button class="quiet-action compact" @click="openLogsFolder">Open log folder</button>
       </div>
-      <p class="helper top">Steps of the current or last run. Detailed logs are in the logs folder; set <code>level = DEBUG</code> and <code>debug_dumps = true</code> under [Logging] in config.ini for request/response files and screenshots (passwords and cookies are masked).</p>
+      <p class="helper top">What the app did in the current or last run. More details are in the log folder.</p>
       <ol v-if="status.log.length" class="activity-log">
         <li v-for="(entry, index) in status.log" :key="index" :class="entry.level"><time>{{ formatTime(entry.t) }}</time><span>{{ entry.text }}</span></li>
       </ol>
@@ -885,38 +888,38 @@ onUnmounted(() => {
     <!-- ============================================================ dialogs -->
     <div v-if="courseDialogOpen" class="modal-backdrop" @click.self="closeCourseDialog">
       <form class="modal-dialog" @submit.prevent="saveCourseDialog">
-        <div class="modal-heading"><div><p class="section-kicker">COURSE DETAILS</p><h2>{{ courseBeingEdited ? "Edit course" : "Add course" }}</h2></div><button type="button" class="icon-close" aria-label="Close" @click="closeCourseDialog">&times;</button></div>
-        <label>Course code<input v-model="courseForm.code" placeholder="e.g. UCCD1003" /></label>
-        <label>Course name<input v-model="courseForm.name" placeholder="e.g. Database Technology" /></label>
+        <div class="modal-heading"><div><p class="section-kicker">COURSE</p><h2>{{ courseBeingEdited ? "Edit course" : "Add course" }}</h2></div><button type="button" class="icon-close" aria-label="Close" @click="closeCourseDialog">&times;</button></div>
+        <label>Course code<input v-model="courseForm.code" placeholder="Example: UCCD1003" /></label>
+        <label>Course name<input v-model="courseForm.name" placeholder="Example: Database Technology" /></label>
         <div class="slot-grid"><label>Lecture slots<input v-model="courseForm.lecture" placeholder="1, 2, 3" /></label><label>Tutorial slots<input v-model="courseForm.tutorial" placeholder="1, 2, 3" /></label><label>Practical slots<input v-model="courseForm.practical" placeholder="1, 2, 3" /></label></div>
-        <p class="helper">Enter preferred slot numbers separated by commas. Leave a category empty if it does not apply.</p>
+        <p class="helper">Type the slot numbers you want, with commas. Leave a box empty if the course has none.</p>
         <div class="modal-actions"><button type="button" class="quiet-action" @click="closeCourseDialog">Cancel</button><button type="submit" class="primary-action">Save course</button></div>
       </form>
     </div>
 
     <div v-if="deleteDialogOpen" class="modal-backdrop" @click.self="deleteDialogOpen = false">
-      <div class="modal-dialog compact-dialog"><div class="modal-heading"><div><p class="section-kicker">REMOVE COURSE</p><h2>Remove {{ courseBeingRemoved?.code }}?</h2></div><button type="button" class="icon-close" aria-label="Close" @click="deleteDialogOpen = false">&times;</button></div><p class="modal-copy">This removes the course from your saved plan. You can add it again later.</p><div class="modal-actions"><button type="button" class="quiet-action" @click="deleteDialogOpen = false">Keep course</button><button type="button" class="primary-action danger-action" @click="confirmRemoveCourse">Remove course</button></div></div>
+      <div class="modal-dialog compact-dialog"><div class="modal-heading"><div><p class="section-kicker">REMOVE COURSE</p><h2>Remove {{ courseBeingRemoved?.code }}?</h2></div><button type="button" class="icon-close" aria-label="Close" @click="deleteDialogOpen = false">&times;</button></div><p class="modal-copy">The course will be taken off this plan. You can add it again later.</p><div class="modal-actions"><button type="button" class="quiet-action" @click="deleteDialogOpen = false">Keep course</button><button type="button" class="primary-action danger-action" @click="confirmRemoveCourse">Remove course</button></div></div>
     </div>
 
     <div v-if="planDialogOpen" class="modal-backdrop" @click.self="planDialogOpen = false">
       <form class="modal-dialog compact-dialog" @submit.prevent="savePlanName">
-        <div class="modal-heading"><div><p class="section-kicker">TIMETABLE PLAN</p><h2>Rename plan</h2></div><button type="button" class="icon-close" aria-label="Close" @click="planDialogOpen = false">&times;</button></div>
-        <label>Plan name<input v-model="planNameDraft" placeholder="e.g. Plan B - morning classes" /></label>
+        <div class="modal-heading"><div><p class="section-kicker">PLAN</p><h2>Rename plan</h2></div><button type="button" class="icon-close" aria-label="Close" @click="planDialogOpen = false">&times;</button></div>
+        <label>Plan name<input v-model="planNameDraft" placeholder="Example: Plan B - morning classes" /></label>
         <div class="modal-actions"><button type="button" class="quiet-action" @click="planDialogOpen = false">Cancel</button><button type="submit" class="primary-action">Save name</button></div>
       </form>
     </div>
 
     <div v-if="removePlanDialogOpen" class="modal-backdrop" @click.self="removePlanDialogOpen = false">
-      <div class="modal-dialog compact-dialog"><div class="modal-heading"><div><p class="section-kicker">REMOVE PLAN</p><h2>Remove {{ plans[activePlan]?.name }}?</h2></div><button type="button" class="icon-close" aria-label="Close" @click="removePlanDialogOpen = false">&times;</button></div><p class="modal-copy">This deletes the plan and its {{ courses.length }} course(s). Nothing is changed at UTAR.</p><div class="modal-actions"><button type="button" class="quiet-action" @click="removePlanDialogOpen = false">Keep plan</button><button type="button" class="primary-action danger-action" @click="confirmRemovePlan">Remove this plan</button></div></div>
+      <div class="modal-dialog compact-dialog"><div class="modal-heading"><div><p class="section-kicker">REMOVE PLAN</p><h2>Remove {{ plans[activePlan]?.name }}?</h2></div><button type="button" class="icon-close" aria-label="Close" @click="removePlanDialogOpen = false">&times;</button></div><p class="modal-copy">This plan and its {{ courses.length }} course(s) will be deleted. Nothing changes at UTAR.</p><div class="modal-actions"><button type="button" class="quiet-action" @click="removePlanDialogOpen = false">Keep plan</button><button type="button" class="primary-action danger-action" @click="confirmRemovePlan">Remove this plan</button></div></div>
     </div>
 
     <div v-if="importDialog.open" class="modal-backdrop" @click.self="importDialog.open = false">
       <form class="modal-dialog" @submit.prevent="confirmImport">
         <div class="modal-heading"><div><p class="section-kicker">IMPORT TIMETABLE</p><h2>Import {{ importDialog.courses.length }} course(s) from {{ importDialog.filename }}</h2></div><button type="button" class="icon-close" aria-label="Close" @click="importDialog.open = false">&times;</button></div>
         <div class="import-choice">
-          <label class="choice" :class="{ active: importDialog.mode === 'new' }"><input v-model="importDialog.mode" type="radio" value="new" /><span><strong>Import as new plan</strong><span>Adds a separate plan. All existing plans stay as they are.</span></span></label>
+          <label class="choice" :class="{ active: importDialog.mode === 'new' }"><input v-model="importDialog.mode" type="radio" value="new" /><span><strong>Import as new plan</strong><span>Makes a new plan. Your other plans stay the same.</span></span></label>
           <label v-if="importDialog.mode === 'new'" class="new-plan-name">New plan name<input v-model="importDialog.newName" /></label>
-          <label class="choice" :class="{ active: importDialog.mode === 'replace' }"><input v-model="importDialog.mode" type="radio" value="replace" /><span><strong>Replace {{ plans[activePlan]?.name }}</strong><span>{{ courses.length ? `Its ${courses.length} current course(s) are replaced and cannot be restored.` : "This plan is empty, so nothing is lost." }}</span></span></label>
+          <label class="choice" :class="{ active: importDialog.mode === 'replace' }"><input v-model="importDialog.mode" type="radio" value="replace" /><span><strong>Replace {{ plans[activePlan]?.name }}</strong><span>{{ courses.length ? `Its ${courses.length} course(s) will be replaced. You cannot get them back.` : "This plan is empty, so nothing is lost." }}</span></span></label>
         </div>
         <ul class="import-preview"><li v-for="course in importDialog.courses.slice(0, 8)" :key="course.code"><span class="course-code">{{ course.code }}</span> {{ course.name }}</li><li v-if="importDialog.courses.length > 8">and {{ importDialog.courses.length - 8 }} more</li></ul>
         <div class="modal-actions"><button type="button" class="quiet-action" @click="importDialog.open = false">Cancel</button><button type="submit" class="primary-action">{{ importDialog.mode === "new" ? "Import as new plan" : "Replace plan" }}</button></div>
@@ -925,13 +928,13 @@ onUnmounted(() => {
 
     <div v-if="proposalOpen" class="modal-backdrop">
       <div class="modal-dialog proposal-dialog">
-        <div class="modal-heading"><div><p class="section-kicker">CHOOSE BEFORE BIDDING</p><h2>{{ status.proposal.plan }}: what should be bid?</h2></div></div>
-        <p class="modal-copy">The earlier plan could not be completed. These are the courses from {{ status.proposal.plan }}, checked against what you hold now.</p>
+        <div class="modal-heading"><div><p class="section-kicker">YOUR CHOICE</p><h2>{{ status.proposal.plan }}: what should be bid?</h2></div></div>
+        <p class="modal-copy">The plan before did not work. These are the courses in {{ status.proposal.plan }}. Tick the ones to register.</p>
         <ul class="proposal-list">
           <li v-for="item in status.proposal.items" :key="item.code" :class="item.action">
             <label v-if="item.action === 'add'" class="proposal-pick"><input v-model="proposalChoice" type="checkbox" :value="item.code" /><span><strong>{{ item.code }}</strong> {{ item.name }}</span></label>
             <span v-else class="proposal-pick"><strong>{{ item.code }}</strong> {{ item.name }}</span>
-            <span class="proposal-tag">{{ { add: "Can add", keep: "Already held", switch: "Needs a switch", skip: "Cannot add" }[item.action] }}</span>
+            <span class="proposal-tag">{{ { add: "Can add", keep: "Already have", switch: "Wrong group", skip: "Cannot add" }[item.action] }}</span>
             <span class="proposal-reason">{{ item.reason }}</span>
           </li>
         </ul>

@@ -30,9 +30,10 @@ from ..utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
-SUCCESS_MESSAGE = "All courses registered successfully."
-ATTENTION_MESSAGE = "Registration finished with items needing attention."
-CANCELLED_MESSAGE = "Registration cancelled safely."
+SUCCESS_MESSAGE = "All courses are registered."
+ATTENTION_MESSAGE = "Done, but some courses are not registered."
+CANCELLED_MESSAGE = "Stopped."
+BROWSER_CLOSED_MESSAGE = "The browser was closed. Press Start registration to try again."
 
 
 class StillClosed(Exception):
@@ -204,7 +205,14 @@ class PlanRunner:
         # Browser tabs bidding together (Playwright only; 1 = one course after another).
         self.tabs = max(1, min(MAX_TABS, int(options.get("tabs") or 1))) if method == "Playwright" else 1
         self._tabs_asked = max(1, min(MAX_TABS, int(options.get("tabs") or 1)))
+        # Leave the visible Playwright browser open, logged in, when the run ends (default on).
+        self.keep_browser_open = (method == "Playwright" and not headless
+                                  and bool(options.get("keep_browser_open", True)))
         self.prelogin_seconds = 60
+        # Scheduled runs: close the early browser and log in again this many seconds before the start,
+        # so the session is fresh when bidding begins.
+        self.relogin_seconds = 5
+        self._browser_may_close = False  # True while waiting: a closed window is replaced at the re-login
         # Scheduled runs: keep retrying login (never bidding) until this many
         # seconds after the start time while the portal looks closed/unreachable.
         self.login_grace_seconds = 180
@@ -229,7 +237,7 @@ class PlanRunner:
         self._cancel.set()
         self._choice_ready.set()
         if first and self.board.snapshot()["running"]:
-            self.board.update(stopping=True, message="Stopping... waiting for the current step to finish safely.")
+            self.board.update(stopping=True, message="Stopping... this takes a few seconds.")
         scraper = self._scraper
         if scraper is not None:
             try:
@@ -246,6 +254,26 @@ class PlanRunner:
     def _check_cancel(self):
         if self._cancel.is_set():
             raise Cancelled()
+        self._check_browser()
+
+    def _check_browser(self):
+        """Stop the run when the user closed the Playwright browser window. This runs before every
+        step and every sleep tick, so nothing new is sent to the portal without a browser."""
+        check = getattr(self._scraper, "browser_closed", None)
+        if check is None or self._browser_may_close:
+            return
+        if check() is True:
+            logger.warning("The browser window was closed during the run")
+            raise RunError(BROWSER_CLOSED_MESSAGE, "browser", "browser_closed")
+
+    def _close_scraper(self):
+        """Close the browser now (not kept open); the next _login opens a new one."""
+        scraper, self._scraper = self._scraper, None
+        if scraper is not None:
+            try:
+                scraper.cleanup()
+            except Exception as error:  # noqa: BLE001
+                logger.error("Error closing the browser: %s", error)
 
     def _sleep_until(self, deadline: float):
         while time.time() < deadline:
@@ -257,7 +285,13 @@ class PlanRunner:
         scraper, self._scraper = self._scraper, None
         if scraper is not None:
             try:
-                scraper.cleanup()
+                closed = getattr(scraper, "browser_closed", None)
+                if self.keep_browser_open and hasattr(scraper, "park") and not (closed and closed() is True):
+                    self.board.update(message="Keeping the browser open and logged in...")
+                    if not scraper.park():
+                        logger.warning("The kept browser could not be confirmed as logged in")
+                else:
+                    scraper.cleanup()
             except Exception as error:  # noqa: BLE001
                 logger.error("Error during scraper cleanup: %s", error)
 
@@ -311,7 +345,7 @@ class PlanRunner:
         self._mark_started("run")
         try:
             if not self.plans:
-                raise RunError("Add or import at least one course first.")
+                raise RunError("Add at least one course first.")
             self._scheduled_login(student_id, password)
             attempt = 0
             while True:
@@ -358,10 +392,10 @@ class PlanRunner:
         final = None
         self._mark_started("preflight")
         steps = [
-            ("login", "Log in to the portal"),
+            ("login", "Log in to UTAR"),
             ("registered", "Read your registered courses"),
-            ("plans", "Check course codes, groups and free places"),
-            ("clashes", "Check your first choices for clashes"),
+            ("plans", "Check course codes and free places"),
+            ("clashes", "Check for clashes in your timetable"),
         ]
         if self.tabs > 1:
             steps.insert(2, ("tabs", f"Check {self.tabs} browser tabs on one login"))
@@ -369,31 +403,31 @@ class PlanRunner:
         try:
             self._step("login", "running")
             self._login(student_id, password)
-            self._step("login", "ok", "Login works.")
-            self.board.update(phase="preflight", message="Pre-flight: reading your registered courses...")
+            self._step("login", "ok", "Your login works.")
+            self.board.update(phase="preflight", message="Test: reading your registered courses...")
             report = self._preflight_checks()
             problems = sum(1 for check in report if check["level"] == "error")
             warnings = sum(1 for check in report if check["level"] == "warn")
             if problems:
-                message = f"Pre-flight found {problems} problem(s) and {warnings} warning(s)."
+                message = f"The test found {problems} problem(s) and {warnings} warning(s)."
             elif warnings:
-                message = f"Pre-flight passed with {warnings} warning(s)."
+                message = f"The test passed, but check {warnings} warning(s)."
             elif not self.plans:
-                message = "Pre-flight passed: login works. Course checks were skipped (no course plan yet)."
+                message = "The test passed. Your login works. Courses were not checked because you have none yet."
             else:
-                message = "Pre-flight passed. Everything looks ready."
+                message = "The test passed. Everything looks ready."
             final = self._final("preflight_done", message)
             final["preflight"] = {"problems": problems, "warnings": warnings, "checks": report}
         except Cancelled:
             self._fail_running_steps("skipped", "Stopped by you.")
-            final = self._final("cancelled", "Pre-flight cancelled.")
+            final = self._final("cancelled", "Test stopped.")
         except RunError as error:
             self._fail_running_steps("error", str(error))
             final = self._final("error", str(error), error)
         except Exception as error:  # noqa: BLE001
             if self._cancel.is_set():
                 self._fail_running_steps("skipped", "Stopped by you.")
-                final = self._final("cancelled", "Pre-flight cancelled.")
+                final = self._final("cancelled", "Test stopped.")
             else:
                 logger.exception("Pre-flight failed")
                 self._fail_running_steps("error", f"Unexpected error: {error}")
@@ -425,9 +459,13 @@ class PlanRunner:
     def _login(self, student_id: str, password: str):
         self._check_cancel()
         self._credentials = (student_id, password)
-        self.board.update(phase="login", message="Connecting to UTAR course registration system...",
+        self.board.update(phase="login", message="Logging in to UTAR...",
                           login={"attempt": 0, "max": 0, "reasons": []})
         if self._scraper is None:
+            if self.method == "Playwright":
+                from ..scrapers.playwright_scraper import close_kept_browser
+
+                close_kept_browser()  # the browser left open by the last run
             self._scraper = self._scraper_factory(self.method, self.headless)
         self._scraper.reset_cancellation()
         if hasattr(self._scraper, "on_login_progress"):
@@ -453,7 +491,7 @@ class PlanRunner:
             raise RunError(f"Login error: {error}", "login", "login") from error
         self._check_cancel()
         if outcome is False:
-            raise RunError("Login failed. Please check your credentials.", "login", "invalid_credentials")
+            raise RunError("Wrong student ID or password.", "login", "invalid_credentials")
         self.board.update(error_source=None, error_kind=None)
 
     def _scheduled_login(self, student_id: str, password: str):
@@ -487,16 +525,36 @@ class PlanRunner:
                     self._sleep_until(retry_at)
         when = datetime.fromtimestamp(start_at).strftime("%H:%M:%S")
         self.board.update(phase="scheduled", start_at=start_at,
-                          message=f"Waiting for scheduled start at {when}. Logging in "
+                          message=f"Waiting until {when}. Logging in "
                                   f"{self.prelogin_seconds}s before. Keep the app open.")
         self._sleep_until(start_at - self.prelogin_seconds)
         give_up_at = start_at + self.login_grace_seconds
+        self._login_until(student_id, password, give_up_at)
+        waiting = f"Logged in. Bidding starts at {when}. Keep the app open."
+        if time.time() < start_at:
+            if start_at - time.time() > self.relogin_seconds:
+                self.board.update(phase="scheduled", next_retry_at=None,
+                                  message=f"{waiting} The browser opens again {self.relogin_seconds}s before.")
+                self._browser_may_close = True  # a closed window does not matter: it is replaced below
+                try:
+                    self._sleep_until(start_at - self.relogin_seconds)
+                finally:
+                    self._browser_may_close = False
+                self._close_scraper()  # fresh browser and a fresh login just before the start
+                self._login_until(student_id, password, give_up_at)
+            if time.time() < start_at:
+                self.board.update(phase="scheduled", next_retry_at=None, message=waiting)
+                self._sleep_until(start_at)
+        self.board.update(phase="verifying", next_retry_at=None, message="Starting: scheduled time reached.")
+
+    def _login_until(self, student_id: str, password: str, give_up_at: float):
+        """Log in; while the portal looks closed or unreachable keep trying (never bidding) until give_up_at."""
         tries = 0
         while True:
             tries += 1
             try:
                 self._login(student_id, password)
-                break
+                return
             except RunError as error:
                 if error.kind not in ("portal_closed", "portal_unavailable") or time.time() >= give_up_at:
                     raise
@@ -507,11 +565,6 @@ class PlanRunner:
                             f"Trying again in {self.login_retry_seconds}s; nothing has been bid.",
                 )
                 self._sleep_until(retry_at)
-        if time.time() < start_at:
-            self.board.update(phase="scheduled", next_retry_at=None,
-                              message=f"Logged in. Bidding starts at {when}. Keep the app open.")
-            self._sleep_until(start_at)
-        self.board.update(phase="verifying", next_retry_at=None, message="Starting: scheduled time reached.")
 
     # ---- registration open?
     def _first_course_code(self):
@@ -567,7 +620,7 @@ class PlanRunner:
             checks += 1
             if is_open:
                 if checks > 1:
-                    self.board.update(phase="verifying", message="Registration is open. Starting...")
+                    self.board.update(phase="verifying", message="UTAR is open. Starting...")
                 return
             if problem and problem not in logged:
                 logged.add(problem)
@@ -855,21 +908,21 @@ class PlanRunner:
         if self.tabs <= 1:
             return
         if getattr(self._scraper, "check_tabs", None) is None:
-            add("warn", "This connection cannot bid in several tabs; it will bid one course after another.")
-            self._step("tabs", "skipped", "Not supported by this connection.")
+            add("warn", "This connection cannot use several tabs. It will register one course at a time.")
+            self._step("tabs", "skipped", "This connection cannot use tabs.")
             return
         self._step("tabs", "running")
-        self.board.update(message=f"Pre-flight: opening {self.tabs} tabs on one login...")
+        self.board.update(message=f"Test: opening {self.tabs} tabs...")
         try:
             ok, detail = self._scraper.check_tabs(self.tabs)
         except Exception as error:  # noqa: BLE001
             self._check_cancel()
             ok, detail = False, f"could not check ({error})"
         if ok:
-            add("ok", f"{self.tabs} browser tabs stay logged in together.")
+            add("ok", f"{self.tabs} browser tabs stay logged in.")
             self._step("tabs", "ok", detail)
         else:
-            add("warn", f"Several tabs may not work: {detail} Use 1 tab if bids fail.")
+            add("warn", f"Several tabs may not work: {detail} Use 1 tab if registering fails.")
             self._step("tabs", "warn", detail)
 
     def _preflight_checks(self) -> list:
@@ -881,7 +934,7 @@ class PlanRunner:
         self._step("registered", "running")
         snapshot = self._refresh_registered()
         credit = self.board.snapshot()["credit"]
-        add("ok", "Login works.")
+        add("ok", "Your login works.")
         if credit.get("total") or credit.get("max"):
             add("info", f"Credit hours registered: {credit.get('total') or '?'} of {credit.get('max') or '?'}.")
         self._step("registered", "ok", f"{len(snapshot)} course(s) registered at UTAR right now.")
@@ -895,7 +948,7 @@ class PlanRunner:
             registration_is_open = None
             add("warn", f"Could not tell whether registration is open ({error}).")
         if registration_is_open:
-            add("ok", "Registration is open.")
+            add("ok", "UTAR is open for registration.")
         elif registration_is_open is False:
             add("warn", "Registration is not open yet. Start registration waits (checking every "
                        f"{self.open_check_seconds:g}s) until it opens; Stop ends the wait.")
@@ -912,7 +965,7 @@ class PlanRunner:
             return checks
 
         self._step("plans", "running")
-        self.board.update(message="Pre-flight: checking course codes, groups and free places...")
+        self.board.update(message="Test: checking course codes and free places...")
         clash_warnings = []
         for plan in self.plans:
             name = plan["name"]

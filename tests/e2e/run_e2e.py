@@ -167,7 +167,7 @@ class Harness:
 
     # --- UI helpers
     def tab(self, name):
-        """Open a section tab (Courses, Login & settings, Pre-flight, Registration, Logs)."""
+        """Open a section tab (Courses, Settings, Test, Progress, Log)."""
         self.page.locator("nav.tabs").get_by_role("tab", name=name).click()
 
     def import_file(self, path, mode=None, new_name=None):
@@ -204,15 +204,15 @@ class Harness:
         page.get_by_label("Practical slots").fill(practical)
 
     def fill_credentials(self, student_id="2103370", password="mock-password"):
-        self.tab("Login & settings")
+        self.tab("Settings")
         self.page.get_by_label("Student ID").fill(student_id)
         self.page.get_by_label("Password", exact=True).fill(password)
 
     def choose_method(self, method):
-        self.tab("Login & settings")
-        self.page.get_by_label("Connection method").select_option(method)
+        self.tab("Settings")
+        self.page.get_by_label("Connection").select_option(method)
         if method == "Playwright":
-            self.page.get_by_label("Browser visible").set_checked(self.show_app_browser, force=True)
+            self.page.get_by_label("Show the browser").set_checked(self.show_app_browser, force=True)
 
     def wait_run_finished(self, timeout=RUN_TIMEOUT_SECONDS):
         deadline = time.time() + timeout
@@ -290,7 +290,7 @@ def _(h, shot):
     h.page.get_by_role("button", name="Add course").click()
     h.fill_course_dialog("UCCD1004", "")
     h.page.get_by_role("button", name="Save course").click()
-    h.wait_notice("Course code and course name are required.")
+    h.wait_notice("Type a course code and a course name.")
     shot()
 
 
@@ -300,7 +300,7 @@ def _(h, shot):
     h.page.get_by_role("button", name="Add course").click()
     h.fill_course_dialog("UCCD1004", "Programming Concepts", "1, a")
     h.page.get_by_role("button", name="Save course").click()
-    h.wait_notice("Slot numbers must be comma-separated numbers")
+    h.wait_notice("Type slot numbers like 1, 2, 3")
     shot()
 
 
@@ -381,7 +381,7 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[MOCK_COURSE])
     h.page.get_by_role("button", name="Start registration").click()
-    h.wait_notice("Enter your student ID and password first.")
+    h.wait_notice("Type your student ID and password first.")
     shot()
     check(not any(m == "start" for m, _ in h.calls), "backend start was called")
 
@@ -391,30 +391,36 @@ def _(h, shot):
     h.open_app(courses=[])
     h.fill_credentials()
     h.page.get_by_role("button", name="Start registration").click()
-    h.wait_notice("Add or import at least one course first.")
+    h.wait_notice("Add at least one course first.")
     shot()
     check(not any(m == "start" for m, _ in h.calls), "backend start was called")
 
 
-@case("start_03_browser_visible_toggle", "'Browser visible' toggle maps to headless flag",
-      "Unticked sends headless=True, ticked sends headless=False")
+@case("start_03_browser_visible_toggle", "'Show the browser' toggle maps to headless flag; 'Keep the browser open' option",
+      "Unticked sends headless=True, ticked sends headless=False; keep option defaults on, hides with the browser, is sent")
 def _(h, shot):
     h.open_app(courses=[MOCK_COURSE])
     h.dry_start = True
     h.fill_credentials()
-    h.page.get_by_label("Connection method").select_option("Playwright")
-    toggle = h.page.get_by_label("Browser visible")
+    h.page.get_by_label("Connection").select_option("Playwright")
+    toggle = h.page.get_by_label("Show the browser")
     check(toggle.is_checked(), "toggle should default to ticked (browser visible)")
+    keep = h.page.get_by_label("Keep the browser open")
+    check(keep.is_checked(), "keep the browser open should default to ticked")
     toggle.set_checked(False, force=True)
+    check(keep.count() == 0, "keep the browser open should hide when the browser is hidden")
     h.page.get_by_role("button", name="Start registration").click()
-    h.tab("Login & settings")  # Start opens the Registration tab
+    h.tab("Settings")  # Start opens the Progress tab
     toggle.set_checked(True, force=True)
+    keep.set_checked(False, force=True)
     h.page.get_by_role("button", name="Start registration").click()
     h.page.wait_for_timeout(300)
     shot()
     starts = [args for m, args in h.calls if m == "start"]
     check(len(starts) == 2, f"expected 2 start calls, got {starts}")
     check(starts[0][3] is True and starts[1][3] is False, f"headless flags were {[s[3] for s in starts]}")
+    check(starts[0][4]["keep_browser_open"] is True and starts[1][4]["keep_browser_open"] is False,
+          f"keep flags were {[s[4].get('keep_browser_open') for s in starts]}")
 
 
 COURSE_A = {"code": "MOCK1001", "name": "Mock Course One", "slots": {"L": [1], "T": [1]}}
@@ -469,7 +475,7 @@ def _(h, shot):
     h.open_app(plans=TWO_PLANS)
     h.mock.full_slots.add(("MOCK1002", "T", 2))
     h.fill_credentials()
-    h.page.get_by_label("If a plan cannot be completed").select_option("ask")
+    h.page.get_by_label("If a plan does not work").select_option("ask")
     h.page.get_by_role("button", name="Start registration").click()
     h.page.get_by_role("heading", name="Plan B: what should be bid?").wait_for(timeout=20_000)
     h.page.locator(".proposal-list li", has_text="MOCK1003").get_by_role("checkbox").uncheck()
@@ -558,8 +564,8 @@ def _(h, shot):
     h.open_app(courses=[COURSE_B])
     h.mock.full_slots.add(("MOCK1002", "T", 2))
     h.fill_credentials()
-    h.page.get_by_label("Retry until registered").set_checked(True, force=True)
-    h.page.get_by_label("Retry every (seconds)").fill("5")
+    h.page.get_by_label("Try again until done").set_checked(True, force=True)
+    h.page.get_by_label("Try again every (seconds)").fill("5")
     h.page.get_by_role("button", name="Start registration").click()
     h.wait_phase("waiting_retry", timeout=30)
     h.page.locator(".current-message", has_text="Retrying in").wait_for(timeout=5_000)
@@ -574,9 +580,9 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[COURSE_A])
     h.fill_credentials()
-    h.page.get_by_label("When should bidding start?").select_option("at")
+    h.page.get_by_label("When to start").select_option("at")
     start = time.localtime(time.time() + 8)
-    h.page.get_by_label("Bidding opens at").fill(time.strftime("%H:%M:%S", start))
+    h.page.get_by_label("Start at").fill(time.strftime("%H:%M:%S", start))
     h.page.get_by_role("button", name="Start registration").click()
     h.wait_phase("scheduled", timeout=10)
     h.page.locator(".current-message", has_text="Bidding starts at").wait_for(timeout=8_000)
@@ -597,7 +603,7 @@ def _(h, shot):
     ])
     h.mock.unknown_units.add("NOPE0000")
     h.fill_credentials()
-    h.page.get_by_role("button", name="Run pre-flight check").click()
+    h.page.get_by_role("button", name="Test first").click()
     status = h.wait_run_finished()
     h.page.locator(".preflight li", has_text="NOPE0000").wait_for()
     shot()
@@ -617,13 +623,13 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[COURSE_A], scenario="closed")
     h.fill_credentials()
-    h.page.get_by_label("When should bidding start?").select_option("at")
-    h.page.get_by_label("Bidding opens at").fill(time.strftime("%H:%M:%S", time.localtime(time.time() + 20)))
+    h.page.get_by_label("When to start").select_option("at")
+    h.page.get_by_label("Start at").fill(time.strftime("%H:%M:%S", time.localtime(time.time() + 20)))
     h.page.get_by_role("button", name="Start registration").click()
     h.page.locator(".current-message", has_text="Trying again in").wait_for(timeout=30_000)
     check(h.api.get_status()["running"], "scheduled run should keep retrying the login")
     check(h.mock.registered == {}, "something was bid while the portal was closed")
-    h.page.get_by_role("button", name="Stop safely").click()
+    h.page.get_by_role("button", name="Stop").click()
     stopped = time.time()
     status = h.wait_run_finished(timeout=30)
     shot()
@@ -659,7 +665,7 @@ def _(h, shot):
     h.mock.registration_open = False
     _start(h)
     h.wait_phase("waiting_open", timeout=30)
-    h.page.get_by_text("Bidding starts as soon as it opens", exact=False).first.wait_for(timeout=10_000)
+    h.page.get_by_text("Starts as soon as it opens", exact=False).first.wait_for(timeout=10_000)
     h.page.wait_for_timeout(2500)  # at least one more check at the 2 s interval
     shot()
     status = h.api.get_status()
@@ -680,7 +686,7 @@ def _(h, shot):
     h.mock.registration_open = False
     _start(h)
     h.wait_phase("waiting_open", timeout=30)
-    h.page.get_by_role("button", name="Stop safely").click()
+    h.page.get_by_role("button", name="Stop").click()
     stopped = time.time()
     status = h.wait_run_finished(timeout=30)
     shot()
@@ -714,10 +720,10 @@ def _(h, shot):
     h.open_app(courses=[COURSE_A, COURSE_B])
     h.fill_credentials()
     h.choose_method("BeautifulSoup")
-    check(h.page.get_by_label("Browser tabs bidding together").count() == 0, "tabs option shown for BeautifulSoup")
+    check(h.page.get_by_label("Browser tabs (experimental)").count() == 0, "tabs option shown for BeautifulSoup")
     h.choose_method("Playwright")
-    h.page.get_by_label("Browser tabs bidding together").select_option("2")
-    h.page.get_by_text("Several courses are bid at the same moment", exact=False).wait_for(timeout=5_000)
+    h.page.get_by_label("Browser tabs (experimental)").select_option("2")
+    h.page.get_by_text("Each tab registers one course at the same time", exact=False).wait_for(timeout=5_000)
     shot()
     h.page.get_by_role("button", name="Start registration").click()
     status = h.wait_run_finished()
@@ -732,8 +738,8 @@ def _(h, shot):
     h.open_app(courses=[COURSE_A])
     h.fill_credentials()
     h.choose_method("Playwright")
-    h.page.get_by_label("Browser tabs bidding together").select_option("3")
-    h.page.get_by_role("button", name="Run pre-flight check").click()
+    h.page.get_by_label("Browser tabs (experimental)").select_option("3")
+    h.page.get_by_role("button", name="Test first").click()
     status = h.wait_run_finished()
     h.page.get_by_text("Check 3 browser tabs on one login").wait_for(timeout=10_000)
     shot()
@@ -752,7 +758,7 @@ def _(h, shot):
     check(h.page.get_by_text("Desktop ready").count() == 0, "'Desktop ready' still shown")
     check(h.page.get_by_text("Choose your courses with confidence").count() == 0, "old long header still shown")
     tabs = [t.strip() for t in h.page.locator("nav.tabs [role=tab]").all_inner_texts()]
-    check(tabs == ["Courses", "Login & settings", "Pre-flight", "Registration", "Logs"], f"tabs {tabs}")
+    check(tabs == ["Courses", "Settings", "Test", "Progress", "Log"], f"tabs {tabs}")
     check(h.page.locator(".run-chip").inner_text().strip().startswith("Ready"), "status chip")
 
 
@@ -760,7 +766,7 @@ def _(h, shot):
       "Toggles type each time, keeps the value, works after a validation error")
 def _(h, shot):
     h.open_app(courses=[MOCK_COURSE])
-    h.tab("Login & settings")
+    h.tab("Settings")
     field = h.page.get_by_label("Password", exact=True)
     field.fill("Secret-123")
     reveal = h.page.locator(".reveal-button")
@@ -769,7 +775,7 @@ def _(h, shot):
         check(field.get_attribute("type") == expected, f"type should be {expected}")
         check(field.input_value() == "Secret-123", "toggle changed the password")
     h.page.get_by_role("button", name="Start registration").click()  # no student ID -> validation error
-    h.wait_notice("Enter your student ID and password first.")
+    h.wait_notice("Type your student ID and password first.")
     reveal.click()
     check(field.get_attribute("type") == "text" and field.input_value() == "Secret-123", "toggle broken after validation error")
     shot()
@@ -791,7 +797,7 @@ def _(h, shot):
     h.wait_notice("Loaded 2 course(s) from timetable.txt.")
     check(h.row("UCCD1004").is_visible(), "dropped file not imported")
     h.page.evaluate(DROP_SCRIPT, ["notes.pdf", "x", ".course-panel"])
-    h.wait_notice("notes.pdf is not supported")
+    h.wait_notice("Cannot use notes.pdf")
     shot("_2_rejected")
 
 
@@ -803,11 +809,11 @@ def _(h, shot):
     dialog = h.page.locator(".modal-dialog", has_text="IMPORT TIMETABLE")
     dialog.wait_for()
     check(dialog.locator("input[value=new]").is_checked(), "a non-empty plan must default to 'new plan'")
-    check("cannot be restored" in dialog.inner_text(), "replace consequence not explained")
+    check("cannot get them back" in dialog.inner_text(), "replace consequence not explained")
     shot("_1_dialog")
     dialog.get_by_label("New plan name").fill("Imported plan")
     dialog.locator("button[type=submit]").click()
-    h.wait_notice("into new plan Imported plan")
+    h.wait_notice("into Imported plan")
     saved = h.api.get_plans()
     check([p["name"] for p in saved] == ["Plan A", "Imported plan"], f"plans {[p['name'] for p in saved]}")
     check([c["code"] for c in saved[0]["courses"]] == [MOCK_COURSE["code"]], "Plan A was changed")
@@ -831,7 +837,7 @@ def _(h, shot):
     check("student ID" in h.page.locator(".toast").inner_text(), "first toast should be shown first")
     shot()
     h.page.locator(".toast", has_text="student ID").get_by_role("button", name="Dismiss notification").click()
-    second = h.page.locator(".toast", has_text="Course code and course name are required")
+    second = h.page.locator(".toast", has_text="Type a course code and a course name")
     second.wait_for(timeout=3_000)
     check(h.page.locator(".toast").count() == 1, "toasts overlap while switching")
     second.get_by_role("button", name="Dismiss notification").click()
@@ -847,7 +853,7 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[COURSE_A, COURSE_B])
     h.page.set_viewport_size({"width": 600, "height": 900})
-    for name in ("Courses", "Login & settings", "Pre-flight", "Registration", "Logs"):
+    for name in ("Courses", "Settings", "Test", "Progress", "Log"):
         h.tab(name)
         h.page.wait_for_timeout(100)
         overflow = h.page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
@@ -860,7 +866,7 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[])
     h.fill_credentials()
-    h.page.get_by_role("button", name="Run pre-flight check").click()
+    h.page.get_by_role("button", name="Test first").click()
     status = h.wait_run_finished()
     h.page.locator(".step", has_text="Check course codes").wait_for()
     shot()
@@ -874,7 +880,7 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[COURSE_A])
     h.fill_credentials()
-    h.page.get_by_role("button", name="Run pre-flight check").click()
+    h.page.get_by_role("button", name="Test first").click()
     h.page.locator(".step.running, .step.ok").first.wait_for(timeout=10_000)
     status = h.wait_run_finished()
     shot()
@@ -892,21 +898,21 @@ def _(h, shot):
     first = h.page.locator(".run-chip-time").inner_text()
     h.page.wait_for_timeout(1_200)
     check(h.page.locator(".run-chip-time").inner_text() != first, "timer is not counting")
-    h.page.get_by_role("button", name="Stop safely").click()
+    h.page.get_by_role("button", name="Stop").click()
     h.page.locator(".run-chip", has_text="Stopping...").wait_for(timeout=2_000)
     check(h.api.get_status()["running"], "run already over; Stopping was not observable")
     shot("_1_stopping")
     status = h.wait_run_finished()
     shot("_2_cancelled")
     check(status["phase"] == "cancelled" and not status["stopping"], f"status {status['phase']} stopping={status['stopping']}")
-    check(h.page.locator(".run-chip").inner_text().startswith("Cancelled"), "chip did not end as Cancelled")
+    check(h.page.locator(".run-chip").inner_text().startswith("Stopped"), "chip did not end as Stopped")
     frozen = h.page.locator(".run-chip-time").inner_text()
     h.page.wait_for_timeout(1_200)
     check(h.page.locator(".run-chip-time").inner_text() == frozen, "timer kept running after the run ended")
 
 
 @case("login_01_error_panel", "Rejected login shows in the login section and blocks Start",
-      "Error stays visible in Login & settings; Start is blocked until the credentials change")
+      "Error stays visible in Settings; Start is blocked until the credentials change")
 def _(h, shot):
     h.open_app(courses=[MOCK_COURSE])
     h.fill_credentials(student_id="invalid")
@@ -915,11 +921,11 @@ def _(h, shot):
     check(status["error_source"] == "login" and status["error_kind"] == "invalid_credentials", f"status {status}")
     panel = h.page.locator(".login-error")
     panel.wait_for()
-    check(h.page.locator("nav.tabs [aria-selected=true]").inner_text().startswith("Login"), "did not open the Login tab")
+    check(h.page.locator("nav.tabs [aria-selected=true]").inner_text().startswith("Settings"), "did not open the Settings tab")
     shot("_1_error")
     calls_before = len([c for c in h.calls if c[0] == "start"])
     h.page.get_by_role("button", name="Start registration").click()
-    h.wait_notice("UTAR rejected this student ID or password")
+    h.wait_notice("UTAR said this student ID or password is wrong")
     check(len([c for c in h.calls if c[0] == "start"]) == calls_before, "Start was not blocked")
     check(panel.is_visible(), "error disappeared")
     h.page.get_by_label("Student ID").fill("2103370")
@@ -933,7 +939,7 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[MOCK_COURSE], scenario="not-active")
     h.fill_credentials()
-    h.page.get_by_role("button", name="Run pre-flight check").click()
+    h.page.get_by_role("button", name="Test first").click()
     status = h.wait_run_finished()
     panel = h.page.locator(".login-error")
     panel.wait_for()
@@ -954,15 +960,15 @@ def _(h, shot):
     check("Pw-remember-1" not in str(rows), "password stored in plain text")
     check(rows.get("password_protected", "").startswith("dpapi:"), f"password not encrypted: {list(rows)}")
     h.open_app(db_name="cred.db")
-    h.tab("Login & settings")
+    h.tab("Settings")
     h.page.wait_for_timeout(300)
     check(h.page.get_by_label("Student ID").input_value() == "2103370", "student ID not remembered")
     check(h.page.get_by_label("Password", exact=True).input_value() == "Pw-remember-1", "password not remembered")
     shot()
-    h.page.get_by_label("Remember on this computer").set_checked(False, force=True)
+    h.page.get_by_label("Remember me on this computer").set_checked(False, force=True)
     h.page.wait_for_timeout(900)
     h.open_app(db_name="cred.db")
-    h.tab("Login & settings")
+    h.tab("Settings")
     h.page.wait_for_timeout(300)
     check(h.page.get_by_label("Password", exact=True).input_value() == "", "password kept after untick")
 
@@ -971,9 +977,9 @@ def _(h, shot):
 def _(h, shot):
     h.open_app(courses=[COURSE_A])
     h.fill_credentials()
-    h.page.get_by_label("When should bidding start?").select_option("after")
+    h.page.get_by_label("When to start").select_option("after")
     h.page.get_by_label("Unit").select_option("seconds")
-    h.page.get_by_label("Start after", exact=True).fill("10")
+    h.page.get_by_label("Wait", exact=True).fill("10")
     clicked = time.time()
     h.page.get_by_role("button", name="Start registration").click()
     h.page.locator(".run-chip", has_text="starts in").wait_for(timeout=8_000)
@@ -989,11 +995,11 @@ def _(h, shot):
     h.open_app(courses=[COURSE_A])
     _start(h)
     h.wait_run_finished()
-    h.tab("Logs")
+    h.tab("Log")
     h.page.locator(".activity-log li").first.wait_for()
     shot()
     text = h.page.locator(".activity-log").inner_text()
-    check("Logging in" in text and "All courses registered" in text, f"log {text[:300]}")
+    check("Logging in" in text and "All courses are registered" in text, f"log {text[:300]}")
 
 
 
@@ -1026,7 +1032,7 @@ def _login_wait_case(method, scenario):
         check(h.api.get_status()["running"], "the run must keep waiting")
         check(h.mock.registered == {}, "something was bid while the portal was closed")
         shot("_1_waiting")
-        h.page.get_by_role("button", name="Stop safely").click()
+        h.page.get_by_role("button", name="Stop").click()
         status = h.wait_run_finished(timeout=30)
         check(status["phase"] == "cancelled", f"phase {status['phase']!r}: {status['message']!r}")
     return body
@@ -1040,9 +1046,9 @@ def _cancel_case(method):
         h.page.get_by_role("button", name="Start registration").click()
         h.wait_phase("bidding")
         h.page.wait_for_timeout(1500)  # registration request is now in flight
-        h.page.get_by_role("button", name="Stop safely").wait_for()
+        h.page.get_by_role("button", name="Stop").wait_for()
         shot("_1_running")
-        h.page.get_by_role("button", name="Stop safely").click()
+        h.page.get_by_role("button", name="Stop").click()
         status = h.wait_run_finished()
         shot("_2_stopped")
         check(status["phase"] == "cancelled", f"phase {status['phase']!r}, message {status['message']!r}")
@@ -1052,7 +1058,7 @@ def _cancel_case(method):
 for _prefix, _method in (("bs", "BeautifulSoup"), ("pw", "Playwright")):
     for _suffix, _title, _expect, _fn in (
         ("01_success", "success", "All courses registered; row shows Confirmed",
-         _run_case(_method, "success", "2103370", "complete", "All courses registered", "Confirmed")),
+         _run_case(_method, "success", "2103370", "complete", "All courses are registered", "Confirmed")),
         ("02_register_fail", "register-fail", "Run ends with course marked Not registered",
          _run_case(_method, "register-fail", "2103370", "error", None, "Not registered")),
         ("03_session_expired", "session-expired", "Keeps trying the login (nothing bid); Stop ends the run",
@@ -1061,7 +1067,7 @@ for _prefix, _method in (("bs", "BeautifulSoup"), ("pw", "Playwright")):
          _run_case(_method, "success", "invalid", "error", "credentials")),
         ("05_timeout", "timeout", "Slow server: course marked Not registered",
          _run_case(_method, "timeout", "2103370", "error", None, "Not registered")),
-        ("06_cancel", "Stop safely during slow request", "Run ends as cancelled",
+        ("06_cancel", "Stop during slow request", "Run ends as cancelled",
          _cancel_case(_method)),
     ):
         case(f"{_prefix}_{_suffix}", f"{_method}: {_title}", _expect)(_fn)
