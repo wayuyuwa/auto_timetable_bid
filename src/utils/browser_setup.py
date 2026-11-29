@@ -11,6 +11,7 @@ exist". We point Playwright at the normal per-user browser folder instead
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -90,6 +91,27 @@ def missing_browser_message() -> str:
 
 
 _install_lock = threading.Lock()
+
+_ANSI = re.compile(chr(27) + r"\[[0-9;]*m")  # terminal colour codes
+_PERCENT = re.compile(r"\|\s*(\d{1,3})% of ([\d.]+) MiB")
+_ITEM = re.compile(r"^Downloading (.+?) \(")
+_FRIENDLY = {"chromium": "Chromium", "chromium headless shell": "Chromium (hidden mode)",
+             "ffmpeg": "Video tools", "winldd": "Helper files"}
+
+
+def parse_install_line(line: str) -> dict:
+    """Read one line of `playwright install` output (piped, so no live bar):
+    "Downloading Chromium 1xx (...) from ..." -> {"item": "Chromium"},
+    "|■■■■   |  45% of 170.4 MiB" -> {"percent": 45, "size": "170 MB"}. Other lines -> {}."""
+    text = _ANSI.sub("", line or "").strip()
+    found = _PERCENT.search(text)
+    if found:
+        return {"percent": min(100, int(found.group(1))), "size": f"{float(found.group(2)):.0f} MB"}
+    found = _ITEM.match(text)
+    if found:
+        name = re.sub(r"\s+[\d.]+$", "", found.group(1)).strip()  # drop a trailing version number
+        return {"item": _FRIENDLY.get(name.lower(), name), "percent": 0, "size": ""}
+    return {}
 
 
 def install_chromium(on_output=None, timeout=900) -> tuple[bool, str]:

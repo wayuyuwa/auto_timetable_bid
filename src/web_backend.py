@@ -172,17 +172,27 @@ class DesktopApi:
     def install_browser(self):
         if self._browser_install["running"]:
             return self.browser_status()
-        self._browser_install = {"running": True, "ok": None, "message": "Starting download..."}
+        self._browser_install = {"running": True, "ok": None, "message": "Starting download...",
+                                 "item": "", "percent": None, "size": ""}
 
         def work():
             def output(line):
-                self._browser_install["message"] = line[-160:]
+                found = browser_setup.parse_install_line(line)
+                install = dict(self._browser_install)
+                if found:
+                    install.update(found)
+                    install["message"] = (f"Downloading {install['item']}..." if install["item"] else
+                                          "Downloading...")
+                else:
+                    install["message"] = line[-160:]
+                self._browser_install = install
 
             ok, last = browser_setup.install_chromium(on_output=output)
             self._browser_install = {
                 "running": False,
                 "ok": ok,
                 "message": "Browser installed." if ok else f"Install failed: {last}",
+                "item": "", "percent": 100 if ok else None, "size": "",
             }
 
         threading.Thread(target=work, name="browser-install", daemon=True).start()

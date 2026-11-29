@@ -57,6 +57,49 @@ def close_kept_browser():
             logger.warning("Could not close the kept browser: %s", error)
 
 
+# Runs in every page of the browser. When a page on https is about to send a form to http on the SAME host (default or same port),
+# the form is sent to https instead (so nothing leaves unencrypted and Chrome shows no warning).
+UPGRADE_FORM_SCRIPT = """
+(() => {
+  if (location.protocol !== 'https:') return;
+  const upgrade = (form) => {
+    try {
+      const target = new URL(form.getAttribute('action') || '', location.href);
+      const samePlace = target.hostname === location.hostname && (target.port === '' || target.port === location.port);
+      if (target.protocol === 'http:' && samePlace) {
+        target.protocol = 'https:';
+        form.setAttribute('action', target.href);
+      }
+    } catch (error) { /* leave the form as it is */ }
+  };
+  document.addEventListener('submit', (event) => upgrade(event.target), true);
+  const submit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { upgrade(this); return submit.call(this); };
+})();
+"""
+
+
+def dismiss_insecure_form(page) -> bool:
+    """Last resort when the form could not be upgraded to https: click "Send anyway" when Chrome stops
+    a form that goes from https to http.
+
+    Chrome shows "The information you're about to submit is not secure" (title "Form is not secure")
+    in a visible browser when the portal's login moves on to an http address. A person would click
+    "Send anyway"; this does the same, and only for that exact page (never for a certificate error).
+    Returns True when it clicked."""
+    try:
+        if not page.url.startswith("chrome-error://") or page.title() != "Form is not secure":
+            return False
+        button = page.locator("#proceed-button")
+        if not button.count():
+            return False
+        logger.warning("Chrome stopped an https-to-http form; clicking 'Send anyway'")
+        button.click(timeout=3000)
+        return True
+    except PlaywrightError:
+        return False  # the page moved on while looking
+
+
 class SessionExpired(RuntimeError):
     """The portal ended the session (it answers with its sessionExpired page).
     The message keeps the word "expired": PlanRunner looks for it."""
@@ -199,6 +242,7 @@ class PlaywrightScraper:
                 raise BrowserMissing(missing_browser_message()) from error
             raise
         self.context = self.browser.new_context()
+        self.context.add_init_script(UPGRADE_FORM_SCRIPT)
         self.page = self.context.new_page()
         self.page.set_default_timeout(WAIT_TIME_LONG * 1000)
         return self.page
@@ -328,6 +372,9 @@ class PlaywrightScraper:
         deadline = time.time() + WAIT_TIME_LONG
         while True:
             self._check_cancellation()
+            if dismiss_insecure_form(page):
+                deadline = time.time() + WAIT_TIME_LONG  # the answer comes after the click: wait for it
+                continue
             url = page.url
             match = re.search(r"login\.jsp\?message=([A-Za-z]+)", url)
             if match:

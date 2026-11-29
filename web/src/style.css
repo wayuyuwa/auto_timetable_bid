@@ -256,3 +256,13 @@ code { padding: 1px 4px; border-radius: 3px; background: #e8eeea; font-size: 12p
   .management-table th:nth-child(4) { width: 34%; }
   .management-table th:nth-child(5) { width: 112px; }
 }
+.download { margin: 12px 0 4px; }
+.download-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 7px; color: var(--teal-dark); font-size: 13px; font-weight: 600; }
+.download-top strong { font-variant-numeric: tabular-nums; font-size: 13px; }
+.download-track { position: relative; height: 12px; overflow: hidden; border-radius: 99px; background: #e7dfc4; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12); }
+.download-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--teal-dark), var(--teal)); background-size: 28px 28px; transition: width .35s ease; }
+.download-track:not(.waiting) span { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, .22) 0 7px, transparent 7px 14px), linear-gradient(90deg, var(--teal-dark), var(--teal)); animation: download-move 1s linear infinite; }
+.download-track.waiting span { width: 35% !important; animation: download-wait 1.3s ease-in-out infinite; }
+@keyframes download-move { to { background-position: 28px 0, 0 0; } }
+@keyframes download-wait { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .download-track span, .download-track.waiting span { animation: none; } }

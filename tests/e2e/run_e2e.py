@@ -423,6 +423,45 @@ def _(h, shot):
           f"keep flags were {[s[4].get('keep_browser_open') for s in starts]}")
 
 
+@case("browser_install_bar", "Install browser shows where it is saved and a download bar",
+      "The box names the folder; while installing a bar shows the file, percent and size; errors show as text")
+def _(h, shot):
+    h.open_app(courses=[MOCK_COURSE])
+    state = {"running": False, "ok": None, "message": "", "item": "", "percent": None, "size": ""}
+    folder = r"C:\Users\Someone\AppData\Local\ms-playwright\chromium-1254"
+
+    def status():  # the real Chromium is installed here: pretend it is not
+        return {"installed": False, "path": folder, "revision": "1254", "install": dict(state)}
+
+    def install():
+        state.update(running=True, message="Starting download...")
+        return status()
+
+    h.api.browser_status = status
+    h.api.install_browser = install
+    h.tab("Settings")
+    h.page.get_by_label("Connection").select_option("Playwright")
+    box = h.page.locator(".browser-box")
+    box.wait_for()
+    check(folder in box.inner_text(), f"the box should name the folder, got {box.inner_text()!r}")
+    check(box.locator(".download").count() == 0, "no bar before the download starts")
+    box.get_by_role("button", name="Install browser").click()
+    bar = box.locator(".download")
+    bar.wait_for()
+    check("Starting download" in bar.inner_text(), f"bar text at start: {bar.inner_text()!r}")
+    check(bar.locator(".download-track.waiting").count() == 1, "the bar should wait (no percent yet)")
+    state.update(item="Chromium", percent=45, size="170 MB")
+    h.page.wait_for_function("document.querySelector('.download-top')?.innerText.includes('45%')", timeout=8000)
+    text = bar.inner_text()
+    check("Downloading Chromium" in text and "45% of 170 MB" in text, f"bar text while downloading: {text!r}")
+    width = bar.locator(".download-track span").evaluate("el => el.style.width")
+    check(width == "45%", f"the bar should be 45% wide, was {width!r}")
+    shot()
+    state.update(running=False, ok=False, message="Install failed: no internet", percent=None, item="")
+    h.page.wait_for_function("!document.querySelector('.download')", timeout=8000)
+    check("Install failed: no internet" in box.inner_text(), "the error should show as text")
+
+
 COURSE_A = {"code": "MOCK1001", "name": "Mock Course One", "slots": {"L": [1], "T": [1]}}
 COURSE_B = {"code": "MOCK1002", "name": "Mock Course Two", "slots": {"L": [1], "T": [2]}}
 COURSE_B_ALT = {"code": "MOCK1002", "name": "Mock Course Two", "slots": {"L": [1], "T": [3]}}

@@ -785,7 +785,15 @@ onUnmounted(() => {
         <div v-if="options.method === 'Playwright' && browser.checked && !browser.installed" class="browser-box">
           <p><strong>The browser is not installed.</strong> Download it once (about 150 MB).</p>
           <button type="button" class="primary-action compact" :disabled="browser.install.running" @click="installBrowser">{{ browser.install.running ? "Installing..." : "Install browser" }}</button>
-          <p v-if="browser.install.message" class="helper">{{ browser.install.message }}</p>
+          <div v-if="browser.install.running" class="download" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="browser.install.percent ?? 0">
+            <div class="download-top">
+              <span>{{ browser.install.item ? `Downloading ${browser.install.item}` : "Starting download..." }}</span>
+              <strong v-if="browser.install.percent">{{ browser.install.percent }}%<template v-if="browser.install.size"> of {{ browser.install.size }}</template></strong>
+            </div>
+            <div class="download-track" :class="{ waiting: !browser.install.percent }"><span :style="{ width: `${browser.install.percent || 0}%` }"></span></div>
+          </div>
+          <p v-else-if="browser.install.message" class="helper">{{ browser.install.message }}</p>
+          <p v-if="browser.path" class="helper">It is saved in {{ browser.path }}</p>
         </div>
         <p v-else-if="options.method === 'Playwright' && browser.install.ok" class="helper">Browser installed.</p>
       </div>
