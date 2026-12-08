@@ -266,3 +266,16 @@ code { padding: 1px 4px; border-radius: 3px; background: #e8eeea; font-size: 12p
 @keyframes download-move { to { background-position: 28px 0, 0 0; } }
 @keyframes download-wait { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .download-track span, .download-track.waiting span { animation: none; } }
+
+.app-version { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #dbe7e0; color: #3f5a4d; font-size: 0.7rem; font-weight: 600; vertical-align: middle; letter-spacing: 0.02em; }
+
+.remove-box { display: grid; gap: 10px; }
+.remove-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid var(--line, #d5ddd6); border-radius: 6px; background: #f6f9f6; }
+.remove-row p { margin: 0; font-size: 13px; }
+.remove-row .helper { display: block; margin-top: 3px; }
+.remove-row button { flex: none; }
+.remove-confirm { padding: 12px 14px; border: 1px solid #d9a3a0; border-radius: 6px; background: #fbeeed; font-size: 13px; }
+.remove-confirm p { margin: 0 0 10px; }
+.remove-actions { display: flex; gap: 8px; }
+
+.title-group { display: flex; align-items: center; gap: 4px; min-width: 0; }

@@ -83,6 +83,8 @@ src/
                                 masks password, captcha, student ID, cookies, jsessionid/passid tokens, IC numbers
     process_guard.py            Windows job object: children (Chromium, driver, WebView2) die with the app
     unblock.py                  Packaged app: removes the 'downloaded from the internet' mark (Zone.Identifier) from its own DLLs at start, before pythonnet loads
+    version.py                  APP_VERSION: "dev" in the source; the release workflow rewrites it with the git tag (v1.5.2) before building. Shown in the header and logged at start
+    uninstall.py                remove_browser() deletes only this app's Chromium folders (never other programs' browsers); schedule_app_folder_removal() starts a hidden .cmd that deletes the app folder after exit (packaged app only)
     captcha_solver.py, ocr/     ONNX captcha OCR (common_old.onnx + charset); one shared model per process,
                                 warm_up() loads it in the background at app start
   gui/                          LEGACY PyQt5 GUI (main_window, course_manager). Not used by main.py.
@@ -117,6 +119,8 @@ tests/
                                 an ended session, closed by the next run or close_kept_browser(); window closed while waiting for registration / for a scheduled start; scheduled run opens a new browser 5 s before the start
   test_browser_setup.py         parse_install_line: percent/size, file names, ignored lines
   test_unblock.py               unblock_folder removes marks from DLLs only; unblock_bundle runs only in the packaged app
+  test_version.py               APP_VERSION format, DesktopApi.get_version, workflow writes the version file
+  test_uninstall.py             remove_browser in a temp folder (never the real one), app folder refused outside the exe, helper script deletes a folder and itself
   __init__.py                   Safety net: default UTAR_BASE_URL is a closed local port; every test file must still import tests.test_plan_runner first
   test_insecure_form.py         Chrome 'Form is not secure' page (https form to http) is clicked through; needs openssl + a LAN address, else skipped
   test_multi_tab.py             Browser tabs option (Playwright register_batch, expiry mid-batch, pre-flight tabs step), notSupportTab mapping
@@ -187,6 +191,8 @@ Not tracked / ignore: `src-tauri/` (leftover from the `tauri-rust` branch), `dis
 **Scheduled start (task 16 decision):** log in `prelogin_seconds` (60) before the start; if the portal looks closed/unreachable keep retrying the *login only* every 10 s until 180 s after the start (logging in never bids); at the start, `_refresh_registered` re-logs in once if the session expired. Bids are never retried blindly: every pass re-reads the registered list first. UI modes: now / at clock time / after N minutes (counted from clicking Start). Then (2026-11-28) the early browser is closed and a new one is opened and logged in `relogin_seconds` (5) before the start, so the session is fresh at the first bid (`_login_until` does the retry loop for both logins; if the wait is shorter than 5 s the second login is skipped). A browser window the user closes while waiting is simply replaced at that point (`_browser_may_close`).
 
 **Result labels:** Confirmed / Different group ("Needs a switch") / Not registered / Skipped / Submitted.
+
+**Version, remove browser, uninstall:** the version is `src/utils/version.py`, set by the workflow from the tag (a manual run gives `build-<n>`); `DesktopApi.get_version()` feeds the header chip. Settings > "Remove from this computer": `remove_browser` (refused while a run or download is active) and `uninstall_app` (removes the browser, starts the self-deleting `unitreg_uninstall.cmd` in the temp folder outside the job object, closes the window after 2 s). The app writes only to its own folder and `%LOCALAPPDATA%/ms-playwright`; the webview profile is private mode. The downloaded zip itself is left to the user.
 
 **Preflight:** `DesktopApi.preflight()` → `PlanRunner.preflight` → steps login / registered / plans / clashes (state pending|running|ok|warn|error|skipped with timings); never bids. With no plan, the plan steps are "skipped" and login is still checked.
 
@@ -266,6 +272,7 @@ hash is filled in by the next commit. Run `git log --oneline` for anything missi
 
 | Commit | Date | What changed | Files |
 |---|---|---|---|
+| (pending) | 2026-12-08 | App version (git tag) shown in the header and logged at start; Settings has 'Remove browser' and 'Uninstall' (deletes browser, data, logs and the app folder after exit; packaged app only; two-step confirm) | src/utils/version.py, src/utils/uninstall.py, src/web_backend.py, web/src/App.vue, web/src/style.css, .github/workflows/build-and-release.yml, tests/test_version.py, tests/test_uninstall.py, tests/e2e/run_e2e.py, docs/KNOWLEDGE.md |
 | `5766800` | 2026-11-28 | Keep browser open option (Playwright, browser shown, default on): the browser stays open and logged in after a run, Stop or error (`park`, relogin if the session ended); closed by the next run or app exit. Whole UI and status wording rewritten in plain language (tabs now Courses / Settings / Test / Progress / Log; buttons Test first, Start registration, Stop). Browser tabs marked experimental. New tests/test_keep_browser.py; e2e updated for the new wording. | src/scrapers/playwright_scraper.py, src/services/plan_runner.py, src/web_backend.py, web/src/App.vue, tests/test_keep_browser.py, tests/e2e/run_e2e.py, tests/test_issue_fixes.py, tests/test_multi_tab.py, tests/test_registration_open.py, docs/KNOWLEDGE.md |
 | `5766800` | 2026-11-28 | Scheduled start closes the early browser and logs in again 5 s before the start; closing the Playwright window during a run stops it with a plain message (`browser_closed`), and a window closed while waiting for a scheduled start is replaced | src/scrapers/playwright_scraper.py, src/services/plan_runner.py, tests/test_keep_browser.py, docs/KNOWLEDGE.md |
 | `883a1dc` | 2026-11-29 | Install browser: real download bar (file, percent, size) and the folder it installs to; forms sent from https to http on the same host are sent to https instead (fallback: click through Chrome's 'Form is not secure' page) | src/utils/browser_setup.py, src/web_backend.py, src/scrapers/playwright_scraper.py, web/src/App.vue, web/src/style.css, tests/test_browser_setup.py, tests/test_insecure_form.py, tests/e2e/run_e2e.py, docs/KNOWLEDGE.md |

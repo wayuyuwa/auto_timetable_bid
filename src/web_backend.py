@@ -15,10 +15,11 @@ import webview
 from .models.course import Course
 from .services.plan_runner import PlanRunner, StatusBoard
 from .storage.database import CourseRepository, Database, PlanRepository, SettingsRepository
-from .utils import browser_setup, secret_store
+from .utils import browser_setup, secret_store, uninstall
 from .utils.config import BASE_DIR, LOG_DIR
 from .utils.timetable_reader import TimetableReader
 from .utils.logger import setup_logger
+from .utils.version import APP_VERSION
 
 logger = setup_logger(__name__)
 
@@ -163,6 +164,9 @@ class DesktopApi:
         self.settings_repo.save_settings(values)
         return self.get_saved_credentials()
 
+    def get_version(self):
+        return APP_VERSION
+
     # ------------------------------------------------------- browser
     def browser_status(self):
         status = browser_setup.chromium_status()
@@ -197,6 +201,47 @@ class DesktopApi:
 
         threading.Thread(target=work, name="browser-install", daemon=True).start()
         return self.browser_status()
+
+    def _busy(self):
+        if self._thread and self._thread.is_alive():
+            return "Stop the registration first."
+        if self._browser_install["running"]:
+            return "Wait for the browser download to finish."
+        return ""
+
+    def remove_browser(self):
+        """Delete the downloaded browser (about 700 MB)."""
+        busy = self._busy()
+        if busy:
+            return {"ok": False, "message": busy}
+        result = uninstall.remove_browser()
+        ok = not result["errors"]
+        if result["errors"]:
+            message = "Could not remove everything: " + "; ".join(result["errors"])
+        elif result["removed"]:
+            message = f"Browser removed. {result['freed_mb']} MB freed."
+        else:
+            message = "The browser was not installed."
+        self._browser_install = {"running": False, "ok": None, "message": "", "item": "", "percent": None, "size": ""}
+        return {"ok": ok, "message": message, "status": self.browser_status()}
+
+    def uninstall_app(self):
+        """Remove the browser, then delete the app folder (saved plans, login, logs) after the app closes."""
+        busy = self._busy()
+        if busy:
+            return {"ok": False, "message": busy}
+        reason = uninstall.app_folder_removable()
+        if reason:
+            return {"ok": False, "message": reason}
+        browser = uninstall.remove_browser()
+        folder = uninstall.schedule_app_folder_removal()
+
+        def close():
+            for window in list(webview.windows):
+                window.destroy()
+
+        threading.Timer(2.0, close).start()
+        return {"ok": True, "message": "Uninstalling. The app closes now.", "folder": folder, "browser": browser}
 
     # ------------------------------------------------------- diagnostics
     def open_logs_folder(self):
@@ -318,6 +363,7 @@ def run():
     from .utils.process_guard import kill_children_on_exit
 
     kill_children_on_exit()
+    logger.info("UnitRegTimetable %s", APP_VERSION)
     browser_setup.configure_browsers_path()
     from .utils.captcha_solver import warm_up
 

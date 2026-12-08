@@ -253,6 +253,40 @@ watch(() => [credentials.studentId, credentials.password], () => {
   if (loginError.value?.kind === "invalid_credentials" && !credentialsRejected.value) loginError.value = null;
 });
 
+const appVersion = ref("");
+const removing = ref("");
+const confirmUninstall = ref(false);
+
+async function removeBrowser() {
+  removing.value = "browser";
+  try {
+    const result = await callApi("remove_browser");
+    if (result.status) Object.assign(browser, result.status, { checked: true });
+    setNotice(result.message, result.ok ? "success" : "error");
+  } catch (error) {
+    setNotice(error.message, "error");
+  } finally {
+    removing.value = "";
+  }
+}
+
+async function uninstallApp() {
+  removing.value = "app";
+  try {
+    const result = await callApi("uninstall_app");
+    if (!result.ok) {
+      removing.value = "";
+      confirmUninstall.value = false;
+      setNotice(result.message, "error");
+    } else {
+      setNotice(result.message, "info");  // the window closes by itself; stay disabled
+    }
+  } catch (error) {
+    removing.value = "";
+    setNotice(error.message, "error");
+  }
+}
+
 async function refreshBrowser() {
   try {
     const result = await callApi("browser_status");
@@ -647,6 +681,7 @@ let started = false;
 function startup() {
   if (started) return;
   started = true;
+  callApi("get_version").then((value) => { appVersion.value = value; }).catch(() => {});
   loadCourses();
   loadCredentials();
 }
@@ -674,7 +709,7 @@ onUnmounted(() => {
 <template>
   <main class="app-shell" :data-bridge="bridgeReady ? 'ready' : 'waiting'">
     <header class="topbar">
-      <h1>UTAR Course Bidding</h1>
+      <div class="title-group"><h1>UTAR Course Bidding</h1><span v-if="appVersion" class="app-version" title="App version">{{ appVersion }}</span></div>
       <div class="run-controls">
         <span class="run-chip" :class="[status.phase, { running: status.running, stopping: status.stopping && status.running }]" role="status">
           <span class="status-dot"></span>
@@ -796,6 +831,25 @@ onUnmounted(() => {
           <p v-if="browser.path" class="helper">It is saved in {{ browser.path }}</p>
         </div>
         <p v-else-if="options.method === 'Playwright' && browser.install.ok" class="helper">Browser installed.</p>
+
+        <h3 class="sub-title">Remove from this computer</h3>
+        <div class="remove-box">
+          <div class="remove-row">
+            <p><strong>Downloaded browser</strong><span class="helper">{{ browser.installed ? `Saved in ${browser.path}. About 700 MB.` : "Not installed. Nothing to remove." }}</span></p>
+            <button type="button" class="quiet-action compact" :disabled="!browser.installed || browser.install.running || status.running || !!removing" @click="removeBrowser">{{ removing === "browser" ? "Removing..." : "Remove browser" }}</button>
+          </div>
+          <div class="remove-row">
+            <p><strong>Uninstall the app</strong><span class="helper">Deletes the browser, your saved plans, saved login, logs and this app folder. Then the app closes.</span></p>
+            <button v-if="!confirmUninstall" type="button" class="quiet-action compact danger" :disabled="status.running || !!removing" @click="confirmUninstall = true">Uninstall...</button>
+          </div>
+          <div v-if="confirmUninstall" class="remove-confirm" role="alert">
+            <p><strong>Delete everything?</strong> Your saved plans and login cannot be brought back. The zip file you downloaded is not deleted.</p>
+            <div class="remove-actions">
+              <button type="button" class="quiet-action compact danger" :disabled="!!removing" @click="uninstallApp">{{ removing === "app" ? "Uninstalling..." : "Yes, uninstall" }}</button>
+              <button type="button" class="quiet-action compact" :disabled="!!removing" @click="confirmUninstall = false">Cancel</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="panel">

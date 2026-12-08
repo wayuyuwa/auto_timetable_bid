@@ -462,6 +462,54 @@ def _(h, shot):
     check("Install failed: no internet" in box.inner_text(), "the error should show as text")
 
 
+@case("remove_and_uninstall", "Remove browser and Uninstall buttons, and the version tag",
+      "Remove browser calls the API; Uninstall needs a second click; Cancel backs out; the version shows in the header")
+def _(h, shot):
+    h.open_app(courses=[MOCK_COURSE])
+    folder = r"C:\Users\Someone\AppData\Local\ms-playwright\chromium-1254"
+    state = {"installed": True}
+    calls = []
+
+    def status():
+        return {"installed": state["installed"], "path": folder, "revision": "1254",
+                "install": {"running": False, "ok": None, "message": "", "item": "", "percent": None, "size": ""}}
+
+    def remove():
+        calls.append("remove_browser")
+        state["installed"] = False
+        return {"ok": True, "message": "Browser removed. 700 MB freed.", "status": status()}
+
+    def uninstall():  # never the real one: it would delete the app folder
+        calls.append("uninstall_app")
+        return {"ok": False, "message": "Uninstall works only in the packaged app (UnitRegTimetable.exe)."}
+
+    h.api.browser_status, h.api.remove_browser, h.api.uninstall_app = status, remove, uninstall
+    h.page.wait_for_selector(".app-version")
+    check(h.page.locator(".app-version").inner_text().strip() == h.api.get_version(), "the header should show the version")
+    h.tab("Settings")
+    h.page.get_by_label("Connection").select_option("Playwright")  # also reads the browser status
+    box = h.page.locator(".remove-box")
+    box.wait_for()
+    check(folder in box.inner_text(), f"the box should name the folder, got {box.inner_text()!r}")
+    shot()
+    box.get_by_role("button", name="Remove browser").click()
+    h.wait_notice("Browser removed. 700 MB freed.")
+    check(calls == ["remove_browser"], f"calls {calls}")
+    check(box.get_by_role("button", name="Remove browser").is_disabled(), "nothing left to remove")
+    box.get_by_role("button", name="Uninstall...").click()
+    confirm = box.locator(".remove-confirm")
+    confirm.wait_for()
+    check(calls == ["remove_browser"], "the first click must only ask")
+    shot()
+    confirm.get_by_role("button", name="Cancel").click()
+    check(box.locator(".remove-confirm").count() == 0, "Cancel should close the question")
+    check(calls == ["remove_browser"], "Cancel must not uninstall")
+    box.get_by_role("button", name="Uninstall...").click()
+    box.get_by_role("button", name="Yes, uninstall").click()
+    h.wait_notice("Uninstall works only in the packaged app")
+    check(calls == ["remove_browser", "uninstall_app"], f"calls {calls}")
+
+
 COURSE_A = {"code": "MOCK1001", "name": "Mock Course One", "slots": {"L": [1], "T": [1]}}
 COURSE_B = {"code": "MOCK1002", "name": "Mock Course Two", "slots": {"L": [1], "T": [2]}}
 COURSE_B_ALT = {"code": "MOCK1002", "name": "Mock Course Two", "slots": {"L": [1], "T": [3]}}

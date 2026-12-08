@@ -37,6 +37,13 @@ jobs:
         python -m pip install --upgrade pip
         pip install -r requirements.txt
 
+    # The version shown in the app: the tag (v1.5.2) or build-<run number> for a manual run.
+    - name: Write app version
+      run: |
+        $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME } else { "build-$env:GITHUB_RUN_NUMBER" }
+        Set-Content -Path src\utils\version.py -Value "APP_VERSION = `"$version`"" -Encoding utf8
+        Get-Content src\utils\version.py
+
     - name: Build executable
       run: python build_exe.py
 
