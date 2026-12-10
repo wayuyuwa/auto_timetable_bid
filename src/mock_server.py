@@ -54,6 +54,9 @@ def ensure_state(server):
         # False: like the real portal while registration is closed (checked 2026-11-17) the registration
         # page and the unit lookup answer with the registered-courses page and no registration form.
         server.registration_open = True
+        # True: like the real portal, the registration page only has a "Register Course" button;
+        # the unit lookup box is on the page that button opens (registerUnitSurvey.jsp).
+        server.two_step_register = False
         server.single_session = True
         server.session_timeout = None  # idle seconds before a session ends; the real value is not measured
         server.hits = Counter()
@@ -70,6 +73,7 @@ def reset_state(server):
         getattr(server, name).clear()
     server.processed_submits = 0
     server.registration_open = True
+    server.two_step_register = False
     return server
 
 
@@ -320,7 +324,13 @@ class MockHandler(BaseHTTPRequestHandler):
                 # "session expired" (what the real portal does outside the window).
                 self._send(SESSION_EXPIRED_PAGE)
             else:
-                self._send(self._home_page(base, unit_lookup=ensure_state(self.mock_server).registration_open))
+                server = ensure_state(self.mock_server)
+                if server.two_step_register:
+                    self._send(self._home_page(base, register=server.registration_open, button_link=True))
+                else:
+                    self._send(self._home_page(base, unit_lookup=server.registration_open))
+        elif path == f"{base}/registration/registerUnitSurvey.jsp":  # the page the Register button opens
+            self._send(self._home_page(base, unit_lookup=ensure_state(self.mock_server).registration_open))
         elif path == f"{base}/registration/registerCourse.jsp":
             self._send(self._home_page(base, register=True))
         else:
@@ -423,9 +433,12 @@ class MockHandler(BaseHTTPRequestHandler):
                 )
         return f'<table class="registered">{"".join(rows)}</table>'
 
-    def _home_page(self, base, register=False, unit_lookup=False):
+    def _home_page(self, base, register=False, unit_lookup=False, button_link=False):
         server = ensure_state(self.mock_server)
         register_button = '<input name="Register" value="Register Course">' if register else ""
+        if register and button_link:  # as on the real page: a button that moves on to the lookup page
+            register_button = ('<input type="button" name="Register" value="Register Course" '
+                               "onclick=\"javascript:window.location.href='registerUnitSurvey.jsp'\">")
         # Unit lookup form used by the Playwright scraper (input#reqUnit, Enter submits).
         lookup_form = (
             f'<form name="frmUnit" action="{base}/registration/registerUnitSurvey.jsp" method="post">'

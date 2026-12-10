@@ -506,9 +506,8 @@ class PlaywrightScraper:
         """Class slots offered for a unit (timing, availability, selectable)."""
 
         def read():
-            self._open(COURSE_REGISTRATION_URL)
-            page = self.page
-            page.locator("table#tblGrid").wait_for(state="visible")
+            page = self._ensure_page()
+            self._open_unit_search(page)
             page.locator("input#reqUnit[name=reqUnit]").fill(unit_code)
             page.locator("input#reqUnit[name=reqUnit]").press("Enter")
             page.locator("form[name=frmSummary]").wait_for(state="visible")
@@ -544,11 +543,29 @@ class PlaywrightScraper:
         clicked.clear()
         return self._register_once(course, clicked)
 
+    def _open_unit_search(self, page):
+        """Open the registration page and get to the box where the unit code is typed. On the real
+        portal that page has a "Register Course" button that opens the box (the user presses it by
+        hand); a page that already has the box is used as it is."""
+        self._open(COURSE_REGISTRATION_URL, page)
+        page.locator("table#tblGrid").wait_for(state="visible")
+        unit_box = page.locator("input#reqUnit[name=reqUnit]")
+        register = page.locator("input[name=Register]")
+        # Wait for whichever shows up first (the button, or the box on a one-step page); a closed
+        # registration has neither, and then the caller's own wait reports it.
+        try:
+            unit_box.or_(register).first.wait_for(state="visible")
+        except PlaywrightTimeoutError:
+            return unit_box
+        if not unit_box.count():
+            logger.info("Pressing the Register Course button")
+            register.first.click()
+        return unit_box
+
     def _prepare_bid(self, page, course: Course):
         """Open the registration page in `page`, look the unit up and tick the wanted groups.
         None when ready to submit, else the reason it cannot be bid."""
-        self._open(COURSE_REGISTRATION_URL, page)
-        page.locator("table#tblGrid").wait_for(state="visible")
+        self._open_unit_search(page)
         page.locator("input#reqUnit[name=reqUnit]").fill(course.code)
         page.locator("input#reqUnit[name=reqUnit]").press("Enter")
         page.locator("form[name=frmSummary]").wait_for(state="visible")
