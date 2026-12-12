@@ -507,10 +507,7 @@ class PlaywrightScraper:
 
         def read():
             page = self._ensure_page()
-            self._open_unit_search(page)
-            page.locator("input#reqUnit[name=reqUnit]").fill(unit_code)
-            page.locator("input#reqUnit[name=reqUnit]").press("Enter")
-            page.locator("form[name=frmSummary]").wait_for(state="visible")
+            self._search_unit(page, unit_code)
             return parse_unit_slots(page.content())
 
         return self._with_relogin(read)
@@ -562,13 +559,29 @@ class PlaywrightScraper:
             register.first.click()
         return unit_box
 
+    def _search_unit(self, page, unit_code: str):
+        """Open the unit box, look `unit_code` up and wait for its class list (form[name=frmSummary]).
+        For a few courses (MPU34182 ...) the portal first asks "additional fee ... Proceed to register?"
+        in a confirm box. Left unanswered, Playwright dismisses it (= Cancel) and the portal drops the
+        search, so the list never comes. It is answered with OK here and the text is logged."""
+        self._open_unit_search(page)
+
+        def accept(dialog):
+            logger.warning("Portal asked while looking up %s: %s (accepted)", unit_code, " ".join(dialog.message.split()))
+            dialog.accept()
+
+        page.on("dialog", accept)
+        try:
+            page.locator("input#reqUnit[name=reqUnit]").fill(unit_code)
+            page.locator("input#reqUnit[name=reqUnit]").press("Enter")
+            page.locator("form[name=frmSummary]").wait_for(state="visible")
+        finally:
+            page.remove_listener("dialog", accept)
+
     def _prepare_bid(self, page, course: Course):
         """Open the registration page in `page`, look the unit up and tick the wanted groups.
         None when ready to submit, else the reason it cannot be bid."""
-        self._open_unit_search(page)
-        page.locator("input#reqUnit[name=reqUnit]").fill(course.code)
-        page.locator("input#reqUnit[name=reqUnit]").press("Enter")
-        page.locator("form[name=frmSummary]").wait_for(state="visible")
+        self._search_unit(page, course.code)
 
         selected = {}
         rows = page.locator("form[name=frmSummary] tr").all()
@@ -628,6 +641,12 @@ class PlaywrightScraper:
         if strict and not loaded and not dialog_message:
             raise PlaywrightTimeoutError(f"The portal did not answer the bid for {course.code} in time")
         message = dialog_message[0] if dialog_message else ""
+        if "session expired" in message.lower():
+            # Every portal page has a 360 s timer: alert("Session Expired !!!") then logout. If that alert is taken
+            # for the answer to the bid, it is not a success (the real server-side expired answer is a redirect
+            # script to sessionExpired.jsp and has no alert; it is caught by _session_gone above).
+            self._is_logged_in = False
+            raise SessionExpired("Session expired while submitting")
         save_page(page, f"register-result-{course.code}")
         if "valid class combination" in message.lower():
             return "Invalid timetable", False

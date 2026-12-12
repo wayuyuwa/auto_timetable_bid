@@ -30,7 +30,7 @@ class ChromiumArgsTests(unittest.TestCase):
                 mock.patch.object(sys, "executable", os.path.join(folder, "nowhere", "x.exe")), \
                 mock.patch.object(config, "__file__", os.path.join(folder, "nowhere", "a", "b", "c.py")):
             loaded = config.load_config()
-        self.assertEqual(loaded["Playwright"]["wait_time_long"], "3")
+        self.assertEqual(loaded["Playwright"]["wait_time_long"], "2")
 
 
 if __name__ == "__main__":

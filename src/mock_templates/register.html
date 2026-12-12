@@ -1,0 +1,756 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3c.org/TR/1999/REC-html401-19991224/loose.dtd">
+
+<HTML lang=en>
+
+<HEAD>
+
+<TITLE>myUTAR - The Universiti Tunku Abdul Rahman Web Portal</TITLE>
+
+
+
+<script language="javascript">
+
+function MM_openBrWindow(theURL,winName,features) { 
+
+  window.open(theURL,winName,features);
+
+}
+
+function mypopup(url, sbar, resize, width, height, top, left){
+
+	tit=''
+
+	reWin=window.open(url, tit, 'toolbar=no,location=no,directories=no,status=no,menubar=no,scrollbars=' + sbar + ',resizable=' + resize + ',width=' + width + ',height=' + height + ',top=' + top + ',left=' + left) 
+
+}
+
+function checkPhone(evt){
+
+	evt = (evt) ? evt : window.event
+
+	var charCode = (evt.which) ? evt.which : evt.keyCode
+
+	
+
+	if ((charCode > 46 && charCode < 58) || charCode==45 || charCode==13){				
+
+		return true
+
+	}
+
+	else{
+
+		alert("You can only key in numeric number")
+
+		return false
+
+	}
+
+}
+
+function checkNumeric(evt){
+
+	evt = (evt) ? evt : window.event
+
+	var charCode = (evt.which) ? evt.which : evt.keyCode
+
+	
+
+	if((charCode > 47 && charCode < 58) || charCode==13){				
+
+		return true
+
+	}
+
+	else{
+
+		alert("You can only key in numeric number")
+
+		return false
+
+	}
+
+}
+
+function IsNumeric(strString)
+
+{
+
+   var strValidChars = "0123456789.-/";
+
+   var strChar;
+
+   var blnResult = true;
+
+
+
+   if (strString.length == 0) return false;
+
+   for (i = 0; i < strString.length && blnResult == true; i++)
+
+   {
+
+      strChar = strString.charAt(i);
+
+      if (strValidChars.indexOf(strChar) == -1)
+
+      {
+
+         blnResult = false;
+
+      }
+
+   }
+
+   return blnResult;
+
+}
+
+function logout(myPath,logoutURL){	
+
+	//alert(myPath+logoutURL)
+
+	if(confirm("Are you sure to log out?")){
+
+		window.location=myPath+logoutURL;
+
+	}else
+
+		return false;
+
+}
+
+function expireSession(){
+
+	alert("Session Expired !!!");
+
+	window.location="{{BASE}}/logoutSurvey.jsp";
+
+}
+
+
+
+setTimeout('expireSession()',360000);
+
+</script>
+
+<link href="{{BASE}}/skin/main.css" rel="stylesheet" type="text/css">
+
+<link href="{{BASE}}/skin/print.css" rel="stylesheet" type="text/css">
+
+</HEAD>
+
+<BODY> 
+
+<table cellSpacing=0 cellPadding=0 width=100% border=0 id="notDisplay"> 
+
+  <tbody> 
+
+    <tr class="utarbgcolor"> 
+
+      <td width="70"  class="utar_logo"> </td> 
+
+      <td width="693" valign="bottom" ><div class="topmenu">&nbsp;</div> 
+
+        <TABLE height=23 cellSpacing=0 cellPadding=0 border=0> 
+
+          <tbody> 
+
+            <tr class="utarbgcolor"> 
+
+               
+
+	  
+
+              <td class="tab_back_on"> <A class="tab-on" onMouseOver="window.status='Done'; return true;"  href="#" > <SPAN class="tab-on">Home</SPAN></A> </td> 
+
+              <td width=7 class="tab_right_on"></td> 
+
+              <TD width=7><IMG height=23 hspace=0 src="{{BASE}}/images/tab_left_off.gif"  width=7 border=0><BR></TD> 
+
+			  <TD align=center noWrap align=middle background="{{BASE}}/images/tab_back_off.gif" bgColor=#21455a>&nbsp;&nbsp; 
+
+			  <A class=tab-off href="#" onClick="logout('{{BASE}}/','logoutBeforeSurvey.jsp');"> <SPAN class=tab-off>Log Out</SPAN></A>&nbsp;&nbsp;</TD> 
+
+              <TD width=7><IMG height=23 hspace=0 src="{{BASE}}/images/tab_right_off.gif" width=7 border=0><BR></TD> 
+
+            </TR> 
+
+          </TBODY> 
+
+        </TABLE></TD> 
+
+    </TR> 
+
+    <TR> 
+
+      <TD colspan="2" noWrap class="menubgcolor">&nbsp; </TD> 
+
+    </TR> 
+
+  </TBODY> 
+
+</TABLE> 
+
+<table width="100%" height="530"  border="0" cellpadding="0" cellspacing="0"> 
+
+<tr>
+
+	<td>Welcome, {{USER_NAME}} ({{LONG_ID}})	
+
+	<img src="../images/help_icon.gif" border="0" style="margin-left:5em "> <a href="../MN-SODEMC-042V3.pdf" target="_blank">User Guide</a>
+
+	</td>
+
+</tr>
+
+<tr> 
+
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<td width="100%" valign="top">
+
+	<table width=100% height="520" border=0 cellPadding=0 cellSpacing=0>        			
+
+		<tr>
+
+			<td width="100%" valign="top">					
+
+				<table width="100%" border=0 align=center cellpadding=0 cellspacing="0"> 
+
+					<tr>
+
+						<td>
+
+<!--  Start Content -->
+
+<script language="javascript" type="text/javascript" src="../js/myPublicFunction.js"></script>
+
+<script language="javascript">
+
+	function onSelectLine(obj,subName,objColor){
+
+		obj.style.backgroundColor = objColor;
+
+		try{
+
+			var subObj = document.all(subName);
+
+			if(subObj!=null){
+
+				if(subObj.length==undefined){
+
+					subObj.style.backgroundColor = objColor;
+
+				}else{
+
+					for(var i = 0; i < subObj.length; i++){
+
+						subObj[i].style.backgroundColor = objColor;
+
+					}		
+
+				}
+
+			}	
+
+		}catch(e){}	
+
+	}
+
+
+
+	function onUnitCodeChange(){
+
+		
+
+		var unitcode = document.frmParam.reqUnit.value;
+
+		if(unitcode!=''){
+
+			document.frmParam.reqUnit.value = unitcode.toUpperCase(); 
+
+		}
+
+	}
+
+	function validate(){
+
+	
+
+		with(document.frmParam){
+
+			if(reqUnit.value==''){
+
+				alert("Please enter Unitcode");
+
+				return false;
+
+			}
+
+			if ((reqUnit.value.trim() == "UCCA3123")||(reqUnit.value.trim() == "UCCD1033")||(reqUnit.value.trim() == "UECS2523"))
+
+			{
+
+				if (confirm("Please note that this course has an additional fee of RM150.\nAdditional benefit: You can obtain 2 Purdue University course e-certificates upon successful completion.\nProceed to register?")) {
+
+			  // Logic for 'OK'
+
+			  
+
+				} else {
+
+				return false;
+
+				}	
+
+			}
+
+			if ((reqUnit.value.trim() == "MPU34182"))
+
+			{
+
+				if (confirm("Please note that this course has an additional fee of RM100.\nAdditional benefit: You can obtain e-certificate(s) from well-recognised universities/ organisations upon successful completion.\nProceed to register?")) {
+
+			  // Logic for 'OK'
+
+			  
+
+				} else {
+
+				return false;
+
+				}	
+
+			}
+
+		}
+
+		
+
+	}
+
+	function onSubmitClick(){
+
+		if( document.frmSummary.reqWithClass.value=='Y'){
+
+			if(checkIsCheckBox(document.frmSummary.reqMid)){
+
+				document.frmSummary.Submit.disabled = true;
+
+				document.frmSummary.submit();
+
+			}
+
+		}else{
+
+			document.frmSummary.Submit.disabled = true;
+
+			document.frmSummary.submit();		
+
+		}	
+
+	}
+
+
+
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table width="100%" border=0 align=center cellpadding=0 cellspacing="0"> 
+
+	<tr>
+
+		<td class="dotted"><img src = "{{BASE}}/images/clear.gif" height="1px" width="1px"></td>
+
+	</tr>								
+
+	<tr>
+
+		<td width="100%"><h2><img src="{{BASE}}/images/link1.gif"> Register Course</h2></td>
+
+	</tr>
+
+	<tr>
+
+		<td class="dotted"><img src = "{{BASE}}/images/clear.gif" height="1px" width="1px"></td>
+
+	</tr>								
+
+</table>
+
+<div>
+
+	<table width="100%" border="0" align="center" cellpadding="0" cellspacing="0" class="normal">
+
+		<tr>
+
+			<td class="normalTbl-subheader">Session</td>
+
+			<td>202701</td>
+
+			
+
+			<td class="normalTbl-subheader">Class Type</td>
+
+			<td>Full-time</td>			
+
+			<td class="normalTbl-subheader">Faculty</td>
+
+			<td>THP FBF</td>			
+
+			
+
+			<td class="normalTbl-subheader">Campus</td>
+
+			<td>Kampar Campus</td>									
+
+		</tr>
+
+	</table>
+
+</div>
+
+<BR>
+
+<div><a href="studentRegistrationSurvey.jsp"> << Back</a></div>
+
+
+
+<div align="center">
+
+	<table id="tblGrid" width="50%" class="normal">
+
+		<tr align="left">
+
+			<td  class="normalTbl-subheader">ID</td>
+
+			<td colspan="3">{{LONG_ID}}</td>
+
+		</tr>		
+
+		<tr align="left">
+
+			<td class="normalTbl-subheader">Name</td>
+
+			<td>{{USER_NAME}}</td>
+
+			<td class="normalTbl-subheader">IC.</td>
+
+			<td >{{NRIC}}</td>			
+
+		</tr>
+
+		<tr align="left">
+
+			<td  class="normalTbl-subheader">Degree Level</td>
+
+			<td>BACHELOR</td>
+
+			<td class="normalTbl-subheader" width="20%">Programme</td>
+
+			<td>LS</td>			
+
+		</tr>	
+
+		<tr align="left">
+
+			<td  class="normalTbl-subheader">Campus</td>
+
+			<td colspan="3">Kampar Campus</td>
+
+		</tr>			
+
+	</table>
+
+</div>
+
+
+
+<BR>
+
+<div align="center">	
+
+	<table id="tblGrid" width="50%" class="normal">			
+
+		<form name="frmParam" action="registerUnitSurvey.jsp" method="POST"  onSubmit="return validate()">
+
+		<input type="hidden" name="reqPaperType" value="M">
+
+		<input type="hidden" name="reqFregkey" value="{{STUDENT_ID}}">
+
+		<tr>
+
+			<td  align="left" class="normalTbl-subheader" width="20%">Course</td>
+
+			<td align="left">
+
+				<div>
+
+					<input type="text" id="reqUnit" name="reqUnit" value="{{UNIT}}" maxlength="15" size="17" class="iform" onChange="onUnitCodeChange()">
+
+					<span id="ind_reqUnit" style="display:none;"><img src="../images/indicator.gif" /></span>
+
+					<span id="unitCodeDesc"></span>
+
+					{{UNIT_NAME}}
+
+				</div>				
+
+			</td>
+
+		</tr>		
+
+		<tr>
+
+			<td  align="left" class="normalTbl-subheader">Paper Type</td>
+
+			<td align="left">
+
+				<b>Main</b>
+
+			</td>
+
+		</tr>			
+
+		<tr align="center">
+
+			<td colspan="2"><input name="Save" type="submit" value="View" class="button"></td>
+
+		</tr>
+
+		</form>
+
+	</table>					
+
+</div>	
+
+
+
+
+
+{{COURSE_NEEDS}}
+
+{{SUMMARY_FORM}}
+
+
+
+
+
+
+
+<font color="black" id='notDisplay'>Page Loaded In 16 miliseconds <BR> </font>
+
+	
+
+
+
+{{ALERT_SCRIPT}}<script language="javascript">
+
+	document.frmParam.reqUnit.focus();
+
+</script>
+
+
+
+
+
+
+
+<!-- End Content -->								
+
+							</td>
+
+  						</tr>  								 																
+
+          			</table>            
+
+				</td>
+
+          		<td width="10" rowspan="2" ><img src="{{BASE}}/images/clear.gif" width="10px"></td>
+
+        	</tr>        	
+
+		</table>
+
+	</td>
+
+  </tr>
+
+ 
+
+<!--<script src="{{PORTAL}}/publicFunction.js"></script>-->
+
+<tr id="notDisplay">
+
+  <td valign="top" class="footerFont">
+
+	<HR align="center" width="99%" SIZE=1 noShade>
+
+	Copyright &copy; 2026, Universiti Tunku Abdul Rahman. All rights reserved. <br>
+
+	Info Optimized for  Internet Explorer 5.0 and above. Best viewed with 1024 x 768 pixels.<br>
+
+	Terms of Usage
+
+	
+
+	</td>
+
+
+
+  </tr>
+
+</table>
+
+
+
+</BODY></HTML>
+
+ 						
+

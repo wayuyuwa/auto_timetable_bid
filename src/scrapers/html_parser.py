@@ -148,10 +148,12 @@ def parse_registered_courses(html: str) -> list:
             "reg_id": checkbox.get("value", ""),
             "classes": [],
         }
-        for row in header_row.find_next_siblings("tr"):
+        # The portal's header row ends with "</tr></td></tr>": a browser repairs that, html.parser does not and
+        # then the class rows are no longer siblings of the header row. Walk the rows in document order instead.
+        for row in header_row.find_all_next("tr"):
             if row.find("input", {"name": "reqRegId"}):
                 break  # next course
-            cells = [_text(cell) for cell in row.find_all("td")]
+            cells = [_text(cell) for cell in row.find_all("td", recursive=False)]
             day_at = _day_index(cells)
             if day_at < 0:
                 continue

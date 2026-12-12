@@ -54,5 +54,33 @@ class RegisterButtonTests(RunnerCase):
         self.assertTrue(ok, text)
 
 
+    def test_a_fee_confirm_box_during_the_lookup_is_accepted(self):
+        """MPU34182 and a few others ask "additional fee ... Proceed?" before the lookup; unanswered it is
+        dismissed (= Cancel) and no class list comes."""
+        SERVER.two_step_register = True
+        SERVER.fee_confirm = True
+        scraper = self.scraper()
+        self.assertTrue(scraper.get_unit_slots("MOCK1001"))
+        text, ok = scraper.register_courses([course("MOCK1001", L=[1])])
+        self.assertTrue(ok, text)
+        self.assertIn("MOCK1001", SERVER.registered)
+
+
+    def test_a_session_expired_alert_is_not_taken_for_a_success(self):
+        """The page's 360 s timer alerts "Session Expired !!!" and logs out: if that alert is read as the bid answer, it must not count as done."""
+        from src.scrapers.playwright_scraper import SessionExpired
+
+        class Page:  # the portal answered with the alert but the browser has not moved on yet
+            url = "https://portal/registration/registerUnitProSurvey.jsp"
+
+            def wait_for_load_state(self, *args, **kwargs):
+                pass
+
+        scraper = PlaywrightScraper()
+        scraper._session_gone = lambda page, deep=True: False
+        with self.assertRaises(SessionExpired):
+            scraper._bid_answer(Page(), course("MOCK1001", L=[1]), ["Session Expired !!!"])
+
+
 if __name__ == "__main__":
     unittest.main()

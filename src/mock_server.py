@@ -10,11 +10,14 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from src import mock_pages
+
 # What the real portal answers when the session is missing or has ended (HTTP 200, short script;
 # verified 2026-11-16: it lands on .../courseRegStu/sessionExpiredSurvey.jsp).
 SESSION_EXPIRED_PAGE = "<script>window.parent.location.href='/portal/courseRegStu/sessionExpiredSurvey.jsp'</script>"
 # Pages that work without a logged-in session; every other page needs one.
-OPEN_PAGES = {"login.jsp", "Kaptcha.jpg", "loginProSurvey.jsp", "indexSurvey.jsp", "sessionExpiredSurvey.jsp"}
+OPEN_PAGES = {"login.jsp", "Kaptcha.jpg", "loginProSurvey.jsp", "indexSurvey.jsp", "sessionExpiredSurvey.jsp",
+              "sessionExpired.jsp", "logoutSurvey.jsp", "logoutBeforeSurvey.jsp"}
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 SLOT_TYPES = ("L", "T", "P")
 CLASH_MESSAGE = (
@@ -43,6 +46,7 @@ def ensure_state(server):
         server.slot_times = {}
         server.unknown_units = set()
         server.credits = {}
+        server.ids = {}
         server.max_credit = 20
         server.expire_rules = {}
         server.sessions = {}
@@ -57,6 +61,9 @@ def ensure_state(server):
         # True: like the real portal, the registration page only has a "Register Course" button;
         # the unit lookup box is on the page that button opens (registerUnitSurvey.jsp).
         server.two_step_register = False
+        # True: the lookup form asks "additional fee ... Proceed to register?" (confirm) like the real portal does
+        # for a few courses (MPU34182...); Cancel stops the lookup.
+        server.fee_confirm = False
         server.single_session = True
         server.session_timeout = None  # idle seconds before a session ends; the real value is not measured
         server.hits = Counter()
@@ -74,6 +81,7 @@ def reset_state(server):
     server.processed_submits = 0
     server.registration_open = True
     server.two_step_register = False
+    server.fee_confirm = False
     return server
 
 
@@ -100,11 +108,43 @@ def slot_time(server, code, slot_type, group):
     return DAYS[index % 6], 7 + index // 6, 1
 
 
+def ident(server, key, start):
+    """Stable numeric id (like the real portal's reqMid / reqRegId / changeClass ids) for a key."""
+    with server.state_lock:
+        ids = server.ids.setdefault(start, {})
+        if key not in ids:
+            ids[key] = start + len(ids) + 1
+        return ids[key]
+
+
+def key_of(server, start, number):
+    """Reverse of ident(): the key behind an id, or None."""
+    with server.state_lock:
+        for key, value in server.ids.get(start, {}).items():
+            if value == number:
+                return key
+    return None
+
+
+MID, REG_ID, CHANGE_ID = 705000, 7000000, 8970000000
+
+
 def format_time(start_hour, hours):
     def label(hour):
         meridiem = "AM" if hour % 24 < 12 else "PM"
         return f"{(hour - 1) % 12 + 1:02d}:00 {meridiem}"
     return f"{label(start_hour)} - {label(start_hour + hours)}"
+
+# Stand-in for the portal's js/myPublicFunction.js (not recorded): the page scripts call checkIsCheckBox
+# before submitting; like the portal it refuses a submit with nothing ticked.
+PUBLIC_FUNCTION_JS = """function checkIsCheckBox(field) {
+  if (!field) { return false; }
+  var boxes = field.length === undefined ? [field] : field;
+  for (var i = 0; i < boxes.length; i++) { if (boxes[i].checked) { return true; } }
+  alert("Please select at least one record");
+  return false;
+}
+"""
 
 # Real sample captcha image so the OCR path runs against a genuine JPEG.
 CAPTCHA_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "utils", "ocr", "Kaptcha.jpg")
@@ -156,6 +196,8 @@ class MockHandler(BaseHTTPRequestHandler):
     server_version = "UTARMock/1.0"
 
     def log_message(self, format_string, *args):
+        if self.path.endswith((".gif", ".css", ".js", ".png", ".ico")):
+            return
         print(f"[mock] {self.command} {self.path} - {format_string % args}")
 
     @property
@@ -173,6 +215,18 @@ class MockHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(encoded)
+
+    def _expired_text(self):
+        """The dead-session answer (HTTP 200, a script only). Recorded 2026-12-10: pages that read send the
+        browser to sessionExpiredSurvey.jsp; the add/delete/change posts and the schedule pages send it to
+        sessionExpired.jsp."""
+        path = urlparse(self.path).path
+        target = "sessionExpired.jsp" if ("ProSurvey" in path or "/schedule/" in path) else "sessionExpiredSurvey.jsp"
+        return ("\n" * 120 + f'<script language="JavaScript">window.parent.location.href="'
+                f'{self.mock_server.base_path}/{target}"</script>')
+
+    def _send_expired(self):
+        self._send(self._expired_text())
 
     def _redirect(self, location, cookies=()):
         self._send("", status=302, location=location, cookies=cookies)
@@ -206,7 +260,7 @@ class MockHandler(BaseHTTPRequestHandler):
             return False
         if self.command == "POST":
             self._form()  # read the body before answering
-        self._send(SESSION_EXPIRED_PAGE)
+        self._send_expired()
         return True
 
     def _login_success(self, user):
@@ -247,7 +301,7 @@ class MockHandler(BaseHTTPRequestHandler):
                 if visits > 2 and entry["sid"] in server.sessions:
                     server.sessions[entry["sid"]]["alive"] = False
         if entry is None:
-            self._send(SESSION_EXPIRED_PAGE)
+            self._send_expired()
         elif visits == 1:
             self._redirect(f"{base}/indexSurvey.jsp?passid={token}")
         elif visits == 2:
@@ -285,7 +339,7 @@ class MockHandler(BaseHTTPRequestHandler):
             if mode == "apply-then-js":
                 form = {key: values[0] for key, values in self._form_lists.items()}
                 self._register(form.get("reqUnit", ""), self._form_lists.get("reqMid", []))
-            self._send(SESSION_EXPIRED_PAGE)
+            self._send_expired()
         return True
 
     def do_GET(self):
@@ -313,8 +367,17 @@ class MockHandler(BaseHTTPRequestHandler):
                        cookies=cookies)
         elif path == f"{base}/indexSurvey.jsp":
             self._index_survey(parse_qs(urlparse(self.path).query).get("passid", [""])[0])
-        elif path == f"{base}/sessionExpiredSurvey.jsp":
+        elif path in (f"{base}/sessionExpiredSurvey.jsp", f"{base}/sessionExpired.jsp"):
             self._send("<html><body>Your session has expired. Please log in again.</body></html>")
+        elif path in (f"{base}/logoutSurvey.jsp", f"{base}/logoutBeforeSurvey.jsp"):
+            self._logout()
+        elif path in (f"{base}/schedule/masterSchedule.jsp", f"{base}/schedule/masterScheduleSurvey.jsp"):
+            query = {key: values[0] for key, values in parse_qs(urlparse(self.path).query).items()}
+            self._send(self._schedule_page(query.get("reqUnit", ""), query.get("reqCPage", "1")))
+        elif path == f"{base}/registration/viewStuTimetablePopSurvey.jsp":
+            self._send(self._timetable_popup())
+        elif path == f"{base}/registration/viewStaticStructure.jsp":
+            self._send("<html><body><h3>Programme structure</h3><p>Mock programme structure.</p></body></html>")
         elif path.endswith("/Kaptcha.jpg"):
             with open(CAPTCHA_IMAGE, "rb") as image:
                 self._send(image.read(), content_type="image/jpeg")
@@ -322,7 +385,7 @@ class MockHandler(BaseHTTPRequestHandler):
             if self.mock_server.scenario == "closed":
                 # Registration closed: login is accepted, then every page answers
                 # "session expired" (what the real portal does outside the window).
-                self._send(SESSION_EXPIRED_PAGE)
+                self._send_expired()
             else:
                 server = ensure_state(self.mock_server)
                 if server.two_step_register:
@@ -330,9 +393,16 @@ class MockHandler(BaseHTTPRequestHandler):
                 else:
                     self._send(self._home_page(base, unit_lookup=server.registration_open))
         elif path == f"{base}/registration/registerUnitSurvey.jsp":  # the page the Register button opens
+            if not ensure_state(self.mock_server).registration_open:
+                self._redirect(f"{base}/registration/studentRegistrationSurvey.jsp")
+                return
             self._send(self._home_page(base, unit_lookup=ensure_state(self.mock_server).registration_open))
         elif path == f"{base}/registration/registerCourse.jsp":
             self._send(self._home_page(base, register=True))
+        elif path.endswith("/js/myPublicFunction.js"):  # the one script the pages call that the mock must provide
+            self._send(PUBLIC_FUNCTION_JS, content_type="application/javascript")
+        elif path.endswith((".gif", ".css", ".js", ".png", ".ico")):  # the real pages' static files: not mocked
+            self._send("", content_type="application/octet-stream")
         else:
             self._send("Not found", status=404)
 
@@ -342,7 +412,7 @@ class MockHandler(BaseHTTPRequestHandler):
         form = self._form()
         if path == f"{base}/loginProSurvey.jsp":
             if self.mock_server.scenario == "session-expired":
-                self._send(SESSION_EXPIRED_PAGE)
+                self._send_expired()
             elif self.mock_server.scenario in SCENARIO_REJECTIONS:
                 # Real portal: the account is refused and the browser is sent
                 # back to the login page with a reason code.
@@ -354,7 +424,7 @@ class MockHandler(BaseHTTPRequestHandler):
                 self._login_success(form.get("reqFregkey", ""))
         elif path == f"{base}/registration/registerUnitSurvey.jsp":
             if not ensure_state(self.mock_server).registration_open:
-                self._send(self._home_page(base))  # closed: no unit form, just the registered courses
+                self._redirect(f"{base}/registration/studentRegistrationSurvey.jsp")  # closed, as on the real portal
             else:
                 self._send(self._unit_page(form.get("reqUnit", "MOCK1001")))
         elif path == f"{base}/registration/registerUnitProSurvey.jsp":
@@ -364,13 +434,125 @@ class MockHandler(BaseHTTPRequestHandler):
                 time.sleep(self.mock_server.delay)
                 self._send("<div class='red'>Mock request timed out</div>")
             elif not ensure_state(self.mock_server).registration_open:
-                self._send(self._home_page(base))  # closed: nothing is registered
+                # Closed (recorded 2026-12-11): an add goes back to the landing page with no message; a delete is
+                # answered "drop-success" although nothing is dropped. Nothing changes either way.
+                suffix = "?message=drop-success" if form.get("act") == "drop" else ""
+                self._redirect(f"{base}/registration/studentRegistrationSurvey.jsp{suffix}")
+            elif form.get("act") == "drop":
+                self._drop(self._form_lists.get("reqRegId", []))
             elif self.mock_server.scenario == "register-fail":
-                self._send("<div class='red'>Mock registration failed</div>")
+                self._send(mock_pages.inject(self._unit_page(form.get("reqUnit", "")),
+                                         mock_pages.alert_script("Please select a valid class combination")))
             else:
-                self._send(self._register(form.get("reqUnit", ""), self._form_lists.get("reqMid", [])))
+                self._add(form.get("reqUnit", ""), self._form_lists.get("reqMid", []))
+        elif path in (f"{base}/schedule/masterScheduleSurvey.jsp", f"{base}/schedule/masterSchedule.jsp"):
+            self._send(self._schedule_page(form.get("reqUnit", ""), form.get("reqCPage", "1")))
+        elif path == f"{base}/registration/changeClassSurvey.jsp":
+            key = key_of(ensure_state(self.mock_server), CHANGE_ID, int(form.get("reqRGSid", "0") or 0))
+            self._send(self._change_page(key) if key else self._expired_text())
+        elif path == f"{base}/registration/changeClassProSurvey.jsp":
+            self._change(form.get("reqRGSid", ""), form.get("reqNewMid", ""))
         else:
             self._send("Not found", status=404)
+
+    def _logout(self):
+        """logoutSurvey.jsp (the 360 s page timer and the Log Out tab): ends the session, 302 to login.jsp."""
+        server = ensure_state(self.mock_server)
+        _sid, record = self._session()
+        if record is not None:
+            with server.state_lock:
+                record["alive"] = False
+        self._redirect("login.jsp")
+
+    def _schedule_page(self, unit, page):
+        """Master schedule (course timetable preview): classes without seats. A unit code lists that unit; with
+        no code page 1 lists the registered units and later pages are empty ("No record found!!!")."""
+        server = ensure_state(self.mock_server)
+        units = [unit] if unit else (list(server.registered) if page in ("1", "") else [])
+        units = [code for code in units if code not in server.unknown_units]
+        rows, number = [], 0
+        for code in units:
+            rows.append(f"<tr><td class='normalTbl-sub3header' colspan='11' height='15px'>"
+                        f"{code} - MOCK COURSE {code} [3.00]</td></tr>")
+            for slot_type in SLOT_TYPES:
+                for group in (1, 2, 3):
+                    number += 1
+                    day, start, hours = slot_time(server, code, slot_type, group)
+                    rows.append(
+                        f'<tr align="center"><td >{number}</td><td >{slot_type}</td><td >{group}</td>'
+                        f'<td >Physical</td><td align="center" >30</td><td>{day}</td>'
+                        f'<td>{format_time(start, hours)}</td><td>{float(hours)}</td><td>1-14</td>'
+                        f'<td>M{100 + number}</td><td ></td></tr>')
+        if not rows:
+            rows = ['<tr align="center"><td colspan="10" class="red">No record found!!!</td></tr>']
+        return mock_pages.fill("schedule", server.base_path, PAGE=page or "1", UNIT=unit,
+                               SCHEDULE_ROWS="\n".join(rows))
+
+    def _timetable_popup(self):
+        """Popup of the student's own timetable (viewStuTimetablePopSurvey.jsp): the registered classes."""
+        server = ensure_state(self.mock_server)
+        rows = "".join(
+            f"<tr><td>{code}</td><td>{slot_type}{group}</td><td>{' '.join(map(str, slot_time(server, code, slot_type, group)[:1]))}"
+            f" {format_time(*slot_time(server, code, slot_type, group)[1:])}</td></tr>"
+            for code, entry in list(server.registered.items()) for slot_type, group in entry["classes"].items())
+        return f"<html><body><h3>My Timetable</h3><table>{rows}</table></body></html>"
+
+    def _add(self, unit_code, mids):
+        """Add answer as on the real portal: 302 to ?message=insert-success, or HTTP 200 with an alert."""
+        base = self.mock_server.base_path
+        error = self._register(unit_code, mids)
+        if error is None:
+            self._redirect(f"{base}/registration/studentRegistrationSurvey.jsp?message=insert-success")
+        else:
+            self._send(mock_pages.inject(self._unit_page(unit_code), error))
+
+    def _drop(self, reg_ids):
+        """Delete the selected registered courses: 302 to ?message=drop-success."""
+        server = ensure_state(self.mock_server)
+        codes = [key_of(server, REG_ID, int(reg_id)) for reg_id in reg_ids if reg_id.isdigit()]
+        with server.state_lock:
+            for code in codes:
+                server.registered.pop(code, None)
+        self._redirect(f"{server.base_path}/registration/studentRegistrationSurvey.jsp?message=drop-success")
+
+    def _change(self, change_id, new_mid):
+        """Switch one class to another group: HTTP 200 "Updated Successfully", or an alert when refused."""
+        server = ensure_state(self.mock_server)
+        key = key_of(server, CHANGE_ID, int(change_id)) if change_id.isdigit() else None
+        target = key_of(server, MID, int(new_mid)) if new_mid.isdigit() else None
+        if not key or not target or target[:2] != key:
+            self._send(self._change_page(key, alert="Please select a class") if key else self._expired_text())
+            return
+        code, slot_type = key
+        with server.state_lock:
+            entry = server.registered.get(code)
+            if entry is None:
+                self._send_expired()
+                return
+            if target in server.full_slots:
+                error = "Insert failed, the selected class is full"
+            else:
+                error = self._clash(code, {slot_type: target[2]}, skip=code)
+            if error is None:
+                entry["classes"][slot_type] = target[2]
+        if error:
+            self._send(self._change_page(key, alert=error))
+        else:
+            self._send(self._change_page(key, message="Updated Successfully"))
+
+    def _clash(self, unit_code, classes, skip):
+        """CLASH_MESSAGE when the classes overlap another registered course (state_lock held), else None."""
+        server = ensure_state(self.mock_server)
+        for other_code, other in server.registered.items():
+            if other_code == skip:
+                continue
+            for slot_type, group in classes.items():
+                day, start, hours = slot_time(server, unit_code, slot_type, group)
+                for other_type, other_group in other["classes"].items():
+                    o_day, o_start, o_hours = slot_time(server, other_code, other_type, other_group)
+                    if day == o_day and start < o_start + o_hours and o_start < start + hours:
+                        return CLASH_MESSAGE
+        return None
 
     def _register(self, unit_code, mids):
         """Apply a registration like the real portal: reject full or clashing
@@ -380,119 +562,157 @@ class MockHandler(BaseHTTPRequestHandler):
             server.processed_submits += 1
         classes = {}
         for mid in mids:
-            match = re.fullmatch(r"(.+)-([LTP])(\d+)", mid)
-            if match and match.group(1) == unit_code:
-                classes[match.group(2)] = int(match.group(3))
+            key = key_of(server, MID, int(mid)) if mid.isdigit() else None
+            if key and key[0] == unit_code:
+                classes[key[1]] = key[2]
         if not unit_code or not classes:
             return "<script>alert('Insert failed, no class selected');</script>"
         with server.state_lock:
             for slot_type, group in classes.items():
                 if (unit_code, slot_type, group) in server.full_slots:
                     return "<script>alert('Insert failed, the selected class is full');</script>"
-            for other_code, other in server.registered.items():
-                if other_code == unit_code:
-                    continue
-                for slot_type, group in classes.items():
-                    day, start, hours = slot_time(server, unit_code, slot_type, group)
-                    for other_type, other_group in other["classes"].items():
-                        o_day, o_start, o_hours = slot_time(server, other_code, other_type, other_group)
-                        if day == o_day and start < o_start + o_hours and o_start < start + hours:
-                            return f"<script>alert('{CLASH_MESSAGE}');</script>"
+            error = self._clash(unit_code, classes, skip=unit_code)
+            if error:
+                return f"<script>alert('{error}');</script>"
             server.registered[unit_code] = {
                 "name": f"MOCK COURSE {unit_code}",
                 "credit": server.credits.get(unit_code, 3.0),
                 "classes": classes,
             }
-        return "<div class='red'>success</div>"
+        return None
 
-    def _registered_table(self):
-        """Registered-courses table in the real portal's layout."""
+    def _registered_blocks(self):
+        """Registered courses in the real page's layout (numeric ids as on the portal)."""
         server = ensure_state(self.mock_server)
-        rows = ['<tr align="center"><td>No</td><td>Type</td><td>Group</td><td>Mode</td>'
-                '<td>Class Size</td><td>Day</td><td>Time</td><td>Hour</td><td>Week</td>'
-                '<td>Room</td><td></td></tr>']
-        number = 0
-        for index, (code, entry) in enumerate(list(server.registered.items())):
-            rows.append(
-                f'<tr valign="middle"><td class="normalTbl-sub3header" colspan="9">{code} - {entry["name"]} [MOCK] '
-                f'| Credit Hour : {entry["credit"]} | <span class="red"><b>Register - Pending for Billing</b></span></td>'
-                f'<td align="right" class="normalTbl-sub3header" colspan="2">Delete :'
-                f'<input id="reqRegId" name="reqRegId" type="checkbox" value="{7000000 + index}"></td></tr>'
-            )
+        blocks, number = [], 0
+        for code, entry in list(server.registered.items()):
+            rows = []
             for slot_type in SLOT_TYPES:
                 if slot_type not in entry["classes"]:
                     continue
                 group = entry["classes"][slot_type]
                 day, start, hours = slot_time(server, code, slot_type, group)
                 number += 1
-                rows.append(
-                    f'<tr align="center"><td>{number}</td><td>{slot_type}</td><td>{group}</td><td>Physical</td>'
-                    f'<td>100</td><td>{day}</td><td>{format_time(start, hours)}</td><td>{float(hours)}</td>'
-                    f'<td>1-14</td><td>M{100 + number}</td>'
-                    f'<td><img src="ed.gif" onclick="changeClass(\'{7800000 + number}\')"></td></tr>'
-                )
-        return f'<table class="registered">{"".join(rows)}</table>'
+                rows.append((number, slot_type, group, 100, day, format_time(start, hours), float(hours),
+                             f"M{100 + number}", ident(server, (code, slot_type), CHANGE_ID)))
+            blocks.append(mock_pages.course_block(code, f'{entry["name"]} [MOCK]', entry["credit"],
+                                                  ident(server, code, REG_ID), rows))
+        return "\n".join(blocks)
 
-    def _home_page(self, base, register=False, unit_lookup=False, button_link=False):
+    def _home_page(self, base, register=False, unit_lookup=False, button_link=False, message=""):
         server = ensure_state(self.mock_server)
-        register_button = '<input name="Register" value="Register Course">' if register else ""
-        if register and button_link:  # as on the real page: a button that moves on to the lookup page
-            register_button = ('<input type="button" name="Register" value="Register Course" '
-                               "onclick=\"javascript:window.location.href='registerUnitSurvey.jsp'\">")
-        # Unit lookup form used by the Playwright scraper (input#reqUnit, Enter submits).
+        # Unit lookup form of the old one-step page; the real one-step page does not exist any more.
+        fee_check = (
+            " onsubmit=\"if (!confirm('This course has an additional fee of RM100. Proceed to register?')) return false;\""
+            if server.fee_confirm else ""
+        )
         lookup_form = (
-            f'<form name="frmUnit" action="{base}/registration/registerUnitSurvey.jsp" method="post">'
+            f'<form name="frmUnit" action="{base}/registration/registerUnitSurvey.jsp" method="post"{fee_check}>'
             '<input type="text" id="reqUnit" name="reqUnit" value=""></form>'
             if unit_lookup else ""
         )
         total = sum(entry["credit"] for entry in list(server.registered.values()))
         total_text = str(int(total)) if float(total).is_integer() else str(total)
-        return f"""<html><body>
-<span>Log Out</span>
-<table id="tblGrid"><tr align="left"><td>Student ID</td><td>2103370</td></tr>
-<tr align="left"><td>Maximum Credit Hour</td><td>{server.max_credit}</td></tr>
-<tr align="left"><td>Total Registered Credit Hour</td><td>{total_text}</td></tr></table>
-{register_button}{lookup_form}
-{self._registered_table()}
-</body></html>"""
+        if not server.registration_open:
+            return self._closed_page(base, total_text)
+        page = mock_pages.fill(
+            "landing", base,
+            TBLGRID=mock_pages.tbl_grid(server.max_credit, total_text, register, lookup_form),
+            REGISTERED_BLOCKS=self._registered_blocks(),
+            CONFIRM_DELETE_ROW=mock_pages.CONFIRM_DELETE_ROW if server.registered else "",
+        )
+        if message:  # what the browser shows after a redirect such as ?message=drop-success: nothing extra
+            page = mock_pages.inject(page, f"<!-- {message} -->")
+        return page
+
+    def _closed_page(self, base, total_text):
+        """Landing page while registration is closed (recorded 2026-12-11): a notice with the open window, the
+        student table (credit shown) and no Register button, no registered list and no registration form."""
+        server = ensure_state(self.mock_server)
+        page = mock_pages.fill("landing", base, REGISTERED_BLOCKS="", CONFIRM_DELETE_ROW="",
+                               TBLGRID=mock_pages.CLOSED_NOTICE + mock_pages.tbl_grid(server.max_credit, total_text, False, ""))
+        start = page.index('<form name="frmSummary"')
+        return page[:start] + page[page.index("</form>", start) + len("</form>"):]
+
+    def _lookup_page(self, unit_code, rows_html="", needs="", name="", alert=None, error=""):
+        server = ensure_state(self.mock_server)
+        base = server.base_path
+        form = mock_pages.summary_form(unit_code, "", ("No", "Type", "Group", "Mode", "Class Size", "Week", "Day",
+                                                       "Time", "Hour", "Room", "Reg.", "Avail", "Remark", ""),
+                                       rows_html) if unit_code else ""
+        page = mock_pages.fill("register", base, UNIT=unit_code, UNIT_NAME=name or error, COURSE_NEEDS=needs,
+                               SUMMARY_FORM=form, ALERT_SCRIPT=mock_pages.alert_script(alert) if alert else "")
+        if server.fee_confirm:  # the lookup form asks about an additional fee, like the real portal does
+            page = page.replace('onSubmit="return validate()"', 'onSubmit="if (!validate()) return false; if (!confirm('
+                                "'This course has an additional fee of RM100. Proceed to register?')) return false;\"", 1)
+        return page
 
     def _unit_page(self, unit_code):
-        """Slot table with the real columns: No, Type, Group, Mode, Class Size,
-        Week, Day, Time, Hour, Room, Reg., Avail, Remark, checkbox."""
+        """Lookup answer: class rows with the real columns (No, Type, Group, Mode, Class Size, Week, Day,
+        Time, Hour, Room, Reg., Avail, Remark, checkbox) or the real "No Record Found" answer."""
         server = ensure_state(self.mock_server)
-        base = self.mock_server.base_path
-        rows = []
-        if unit_code not in server.unknown_units:
-            number = 0
-            rows.append(f'<tr><td colspan="14">{unit_code} - MOCK COURSE {unit_code}</td></tr>')
-            for slot_type in SLOT_TYPES:
-                for group in (1, 2, 3):
-                    number += 1
-                    day, start, hours = slot_time(server, unit_code, slot_type, group)
-                    full = (unit_code, slot_type, group) in server.full_slots
-                    checkbox = "" if full else (
-                        f'<input type="checkbox" name="reqMid" value="{unit_code}-{slot_type}{group}">'
-                    )
-                    rows.append(
-                        f'<tr align="center"><td>{number}</td><td>{slot_type}</td><td>{group}</td>'
-                        f'<td>Physical</td><td>30</td><td>1-14</td><td>{day}</td>'
-                        f'<td>{format_time(start, hours)}</td><td>{float(hours)}</td><td>M{100 + number}</td>'
-                        f'<td>{30 if full else 10}</td><td>{0 if full else 20}</td><td></td><td>{checkbox}</td></tr>'
-                    )
-        # register-fail: browser submit shows the alert the Playwright scraper treats as failure.
-        onsubmit = (
-            ' onsubmit="alert(\'Please select a valid class combination\'); return false;"'
-            if self.mock_server.scenario == "register-fail" else ""
-        )
-        header = ('<tr align="center"><td>No</td><td>Type</td><td>Group</td><td>Mode</td><td>Class Size</td>'
-                  '<td>Week</td><td>Day</td><td>Time</td><td>Hour</td><td>Room</td><td>Reg.</td>'
-                  '<td>Avail</td><td>Remark</td><td></td></tr>')
-        return f"""<html><body><form name="frmSummary" action="{base}/registration/registerUnitProSurvey.jsp" method="post"{onsubmit}>
-<input type="hidden" name="reqFregkey" value="2103370"><input type="hidden" name="reqPaperType" value="M">
-<input type="hidden" name="reqSession" value="202601"><input type="hidden" name="reqSid" value="mock-sid">
-<input type="hidden" name="reqWithClass" value="Y"><table>{header}{"".join(rows)}</table>
-<input type="hidden" name="reqUnit" value="{unit_code}"><input type="submit" name="Submit" value="Submit">
-</form></body></html>"""
+        if unit_code in server.unknown_units:
+            rows = ('<tr align="center"><td colspan="14"><div class="red">No Record Found!!!</div></td></tr>')
+            return self._lookup_page(unit_code, rows, name=f"MOCK COURSE {unit_code}",
+                                     alert="Course is not found in your programme structure")
+        rows, number = [f'<tr valign="middle"><td class="normalTbl-sub3header" colspan="14" height="15px">'
+                        f'{unit_code} - MOCK COURSE {unit_code}</td></tr>'], 0
+        for slot_type in SLOT_TYPES:
+            for group in (1, 2, 3):
+                number += 1
+                day, start, hours = slot_time(server, unit_code, slot_type, group)
+                full = (unit_code, slot_type, group) in server.full_slots
+                mid = ident(server, (unit_code, slot_type, group), MID)
+                checkbox = "" if full else f'<input type="checkbox" name="reqMid" value="{mid}" >'
+                rows.append(
+                    f"<tr align=\"center\" onMouseOver=\"onSelectLine(this,'subRow_{mid}','#f7f7e7')\" "
+                    f"onMouseOut=\"onSelectLine(this,'subRow_{mid}','#FFFFFF')\">"
+                    f'<td >{number}</td><td >{slot_type}</td><td >{group}</td><td >Physical</td><td >30</td>'
+                    f'<td >1-14</td><td>{day}</td><td>{format_time(start, hours)}</td><td>{float(hours)}</td>'
+                    f'<td>M{100 + number}</td><td align="center"><b>{30 if full else 10}</b></td>'
+                    f'<td align="center"><b>{0 if full else 20}</b></td><td align="center"></td>'
+                    f'<td align="center">{checkbox}</td></tr>'
+                )
+        return self._lookup_page(unit_code, "\n".join(rows), name=f"MOCK COURSE {unit_code}",
+                                 needs='<BR><div align="center"><h2><font class="red">*</font> '
+                                       'This course needs  1 Lecture,  1 Tutorial</h2></div>')
+
+    def _change_page(self, reg_key, message="", alert=None):
+        """Change Class page for one registered class: current group, and the other groups with a radio."""
+        server = ensure_state(self.mock_server)
+        code, slot_type = reg_key
+        current = server.registered.get(code, {}).get("classes", {}).get(slot_type)
+        head = "".join(f'<td class="normalTbl-subheader">{cell}</td>' for cell in
+                       ("No", "Type", "Section", "Mode", "Class Size", "Day", "Time", "Hour", "Week", "Room",
+                        "Reg.", "Avail", ""))
+
+        def cells(number, group, radio):
+            day, start, hours = slot_time(server, code, slot_type, group)
+            full = (code, slot_type, group) in server.full_slots
+            box = "" if radio is None or full else (
+                f'<input type="radio" name="reqNewMid" value="{ident(server, (code, slot_type, group), MID)}" class="iform" >')
+            return (f'<tr align="center"><td >{number}</td><td >{slot_type}</td><td >{group}</td><td >Physical</td>'
+                    f'<td >30</td><td>{day}</td><td>{format_time(start, hours)}</td><td>{float(hours)}</td>'
+                    f'<td>1-14</td><td>M{100 + group}</td><td align="center"><b>{30 if full else 10}</b></td>'
+                    f'<td align="center"><b>{0 if full else 20}</b></td><td align="center">{box}</td></tr>')
+
+        others = [group for group in (1, 2, 3) if group != current]
+        body = (f'<tr valign="middle"><td class="normalTbl-sub3header" colspan="13">{code} - MOCK COURSE {code}</td></tr>'
+                '<tr valign="middle"><td class="normalTbl-sub2header" colspan="13">Current Class</td></tr>'
+                + (cells(1, current, None) if current else "")
+                + '<tr valign="middle"><td class="normalTbl-sub2header" colspan="13">Other Classes</td></tr>'
+                + "".join(cells(index, group, True) for index, group in enumerate(others, 1)))
+        form = (f'<form name="frmSummary" action="changeClassProSurvey.jsp" method="post">'
+                f'<input type="hidden" id="reqRGSid" name="reqRGSid" value="{ident(server, reg_key, CHANGE_ID)}">'
+                '<input type="hidden" name="act" value="update"><div id="overviewSector">'
+                f'<table width="90%" border="0" align="center" cellpadding="0" cellspacing="0" class="normal">'
+                f'<tr align="center">{head}</tr>{body}<tr align="center"><td colspan="13"><BR>'
+                '<input type="button" name="Submit" value="Change" class="button" onClick="onSubmitClick()">'
+                '</td></tr></table></div></form>')
+        done = f'<div align="center" class="red">{message}</div>' if message else ""
+        return mock_pages.fill("change", server.base_path, CHANGE_FORM=form, DONE_MESSAGE=done) + (
+            mock_pages.alert_script(alert) if alert else "")
+
 
 
 def create_server(host="127.0.0.1", port=0, scenario="success", delay=15):

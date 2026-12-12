@@ -1,0 +1,1043 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3c.org/TR/1999/REC-html401-19991224/loose.dtd">
+
+<HTML lang=en>
+
+<HEAD>
+
+<TITLE>myUTAR - The Universiti Tunku Abdul Rahman Web Portal</TITLE>
+
+
+
+<script language="javascript">
+
+function MM_openBrWindow(theURL,winName,features) { 
+
+  window.open(theURL,winName,features);
+
+}
+
+function mypopup(url, sbar, resize, width, height, top, left){
+
+	tit=''
+
+	reWin=window.open(url, tit, 'toolbar=no,location=no,directories=no,status=no,menubar=no,scrollbars=' + sbar + ',resizable=' + resize + ',width=' + width + ',height=' + height + ',top=' + top + ',left=' + left) 
+
+}
+
+function checkPhone(evt){
+
+	evt = (evt) ? evt : window.event
+
+	var charCode = (evt.which) ? evt.which : evt.keyCode
+
+	
+
+	if ((charCode > 46 && charCode < 58) || charCode==45 || charCode==13){				
+
+		return true
+
+	}
+
+	else{
+
+		alert("You can only key in numeric number")
+
+		return false
+
+	}
+
+}
+
+function checkNumeric(evt){
+
+	evt = (evt) ? evt : window.event
+
+	var charCode = (evt.which) ? evt.which : evt.keyCode
+
+	
+
+	if((charCode > 47 && charCode < 58) || charCode==13){				
+
+		return true
+
+	}
+
+	else{
+
+		alert("You can only key in numeric number")
+
+		return false
+
+	}
+
+}
+
+function IsNumeric(strString)
+
+{
+
+   var strValidChars = "0123456789.-/";
+
+   var strChar;
+
+   var blnResult = true;
+
+
+
+   if (strString.length == 0) return false;
+
+   for (i = 0; i < strString.length && blnResult == true; i++)
+
+   {
+
+      strChar = strString.charAt(i);
+
+      if (strValidChars.indexOf(strChar) == -1)
+
+      {
+
+         blnResult = false;
+
+      }
+
+   }
+
+   return blnResult;
+
+}
+
+function logout(myPath,logoutURL){	
+
+	//alert(myPath+logoutURL)
+
+	if(confirm("Are you sure to log out?")){
+
+		window.location=myPath+logoutURL;
+
+	}else
+
+		return false;
+
+}
+
+function expireSession(){
+
+	alert("Session Expired !!!");
+
+	window.location="{{BASE}}/logout.jsp";
+
+}
+
+
+
+setTimeout('expireSession()',360000);
+
+</script>
+
+<link href="{{BASE}}/skin/main.css" rel="stylesheet" type="text/css">
+
+<link href="{{BASE}}/skin/print.css" rel="stylesheet" type="text/css">
+
+</HEAD>
+
+<BODY> 
+
+<table cellSpacing=0 cellPadding=0 width=100% border=0 id="notDisplay"> 
+
+  <tbody> 
+
+    <tr class="utarbgcolor"> 
+
+      <td width="70"  class="utar_logo"> </td> 
+
+      <td width="693" valign="bottom" ><div class="topmenu">&nbsp;</div> 
+
+        <TABLE height=23 cellSpacing=0 cellPadding=0 border=0> 
+
+          <tbody> 
+
+            <tr class="utarbgcolor"> 
+
+               
+
+	  
+
+              <td class="tab_back_on"> <A class="tab-on" onMouseOver="window.status='Done'; return true;"  href="#" > <SPAN class="tab-on">Home</SPAN></A> </td> 
+
+              <td width=7 class="tab_right_on"></td> 
+
+              <TD width=7><IMG height=23 hspace=0 src="{{BASE}}/images/tab_left_off.gif"  width=7 border=0><BR></TD> 
+
+			  <TD align=center noWrap align=middle background="{{BASE}}/images/tab_back_off.gif" bgColor=#21455a>&nbsp;&nbsp; 
+
+			  <A class=tab-off href="#" onClick="logout('{{BASE}}/','logout.jsp');"> <SPAN class=tab-off>Log Out</SPAN></A>&nbsp;&nbsp;</TD> 
+
+              <TD width=7><IMG height=23 hspace=0 src="{{BASE}}/images/tab_right_off.gif" width=7 border=0><BR></TD> 
+
+            </TR> 
+
+          </TBODY> 
+
+        </TABLE></TD> 
+
+    </TR> 
+
+    <TR> 
+
+      <TD colspan="2" noWrap class="menubgcolor">&nbsp; </TD> 
+
+    </TR> 
+
+  </TBODY> 
+
+</TABLE> 
+
+<table width="100%" height="530"  border="0" cellpadding="0" cellspacing="0"> 
+
+<tr>
+
+	<td>Welcome, {{USER_NAME}} ({{LONG_ID}})	
+
+	<img src="../images/help_icon.gif" border="0" style="margin-left:5em "> <a href="../MN-SODEMC-042V4.pdf" target="_blank">User Guide</a>
+
+	</td>
+
+</tr>
+
+<tr> 
+
+ 
+
+
+
+
+
+
+
+
+
+ 
+
+	
+
+								
+
+																
+
+
+
+	
+
+
+
+
+
+
+
+
+
+
+
+
+
+<td width="100%" valign="top">
+
+	<table width=100% height="520" border=0 cellPadding=0 cellSpacing=0>        			
+
+		<tr>
+
+			<td width="100%" valign="top">					
+
+				<table width="100%" border=0 align=center cellpadding=0 cellspacing="0">            				
+
+					<tr>
+
+						<td>						
+
+<!--  Start Content -->
+
+<script language="javascript">
+
+	function changePage(pageNo){
+
+		document.frmRefresh.reqCPage.value=pageNo;
+
+		document.frmRefresh.submit();	
+
+	}	
+
+	
+
+	function checkUnit(){
+
+		
+
+		try{
+
+		
+
+			if(!validateSpecialChar(document.frmParam.reqUnit, "Unit")){
+
+				return false;
+
+			}
+
+			
+
+			if("Any"==document.frmParam.reqFrom.value && "Any"!=document.frmParam.reqTo.value){
+
+				alert("Please select from time");
+
+				return false;
+
+			}
+
+			
+
+			if("Any"!=document.frmParam.reqFrom.value && "Any"==document.frmParam.reqTo.value){
+
+				alert("Please select to time");
+
+				return false;
+
+			}		
+
+			
+
+			if("Any"!=document.frmParam.reqFrom.value && "Any"!=document.frmParam.reqTo.value){
+
+				if(!checkFTtime(document.frmParam.reqFrom,document.frmParam.reqTo))
+
+					return false
+
+			}
+
+			
+
+			document.frmParam.search.disabled = true;
+
+			return true;
+
+		}catch(e){alert(e);}		
+
+	}	
+
+
+
+	function validateSpecialChar(objectField, msg){
+
+	
+
+		var iChars = "!@#$%^&*()+=-[]\\\';,./{}|\":<>?";
+
+		
+
+		for (var i = 0; i < objectField.value.length; i++) {
+
+			if (iChars.indexOf(objectField.value.charAt(i)) != -1) {
+
+				alert ("Your "+msg+" has special characters. \nThese are not allowed.\n Please remove them and try again.");
+
+				return false;
+
+			}
+
+		}
+
+		return true;
+
+	}	
+
+	
+
+
+
+	function checkFTtime(objFrom,objTo)
+
+	{
+
+		if (objTo.value != "" && objFrom.value!=""){	
+
+			if (objFrom.value == objTo.value){
+
+				alert('Cant be the same time');
+
+				return false;
+
+			} else {
+
+				var Fh=0, Fhh=0,Fmm=0;
+
+				var Fmin=0;
+
+				Fhh = objFrom.value.substr(0,objFrom.value.indexOf(":"));
+
+				Fmm = objFrom.value.substr(objFrom.value.indexOf(":")+1,2);
+
+				if ((objFrom.value.indexOf("PM") > 2) && Fhh < 12)
+
+					{Fh=12;}
+
+				Fmin=(((Fhh-0)+Fh)*60)+(Fmm-0);
+
+				
+
+				var Th=0, Thh=0,Tmm=0;
+
+				var Tmin=0;
+
+				Thh = objTo.value.substr(0,objTo.value.indexOf(":"));
+
+				Tmm = objTo.value.substr(objTo.value.indexOf(":")+1,2);
+
+				if ((objTo.value.indexOf("PM") > 2) && Thh < 12){
+
+					Th=12;
+
+				}
+
+				Tmin=(((Thh-0)+Th)*60)+(Tmm-0);
+
+				
+
+				if (Fmin > Tmin){
+
+					alert("(From time) can't bigger than the (To time)");
+
+					return false;
+
+				}
+
+				return true;
+
+			}
+
+		}
+
+	}	
+
+	
+
+	function viewUnit(){
+
+		document.getElementById('unit').style.display='';	
+
+	}
+
+</script>
+
+
+
+
+
+
+
+<table width="100%" border=0 align=center cellpadding=0 cellspacing="0"> 
+
+	<tr>
+
+		<td class="dotted"><img src = "{{BASE}}/images/clear.gif" height="1px" width="1px"></td>
+
+	</tr>								
+
+	<tr>
+
+		<td width="100%">
+
+			<h2><img src="{{BASE}}/images/link1.gif"> Course Timetable Preview</h2> 
+
+		</td>
+
+	</tr>
+
+	<tr>
+
+		<td class="dotted"><img src = "{{BASE}}/images/clear.gif" height="1px" width="1px"></td>
+
+	</tr>								
+
+</table>
+
+<TABLE id="notDisplay" cellSpacing="0" cellPadding="0" border="0">
+
+ <TBODY>
+
+  <TR>
+
+   <TD class='tab-selected'><IMG height='19' alt='' src='{{BASE}}/images/clear.gif' width='9'></TD>
+
+   <TD class='tab-selected'>
+
+    <A class = 'tab-link-selected' href='{{BASE}}/schedule/masterSchedule.jsp'>Course Timetable Preview
+
+    </A></TD>
+
+   <TD class = 'tab-mid2'>
+
+    <IMG height='8' alt='' src='{{BASE}}/images/clear.gif' width='30'>
+
+   </TD>
+
+   <TD class='tab-unselected'>
+
+    <A class = 'tab-link-unselected' href='{{BASE}}/registration/studentRegistration.jsp'>My Course Registration
+
+    </A></TD>
+
+   <TD class = 'tab-mid-end'>
+
+    <IMG height='8' alt='' src='{{BASE}}/images/clear.gif' width='30'>
+
+   </TD>
+
+  </TR>
+
+ </TBODY>
+
+</table>
+
+<TABLE id="notDisplay" width='100%' height='6' border='0' cellPadding='0' cellSpacing='0'>
+
+ <TBODY>
+
+  <TR>
+
+   <TD class='tab-dblue-table'><IMG src='{{BASE}}/images/clear.gif' height='4'  width='1'></TD>
+
+  </TR>
+
+  <TR>
+
+   <TD class='tab-dwhite-table'><IMG src='{{BASE}}/images/clear.gif' height='4'  width='1'></TD>
+
+  </TR>
+
+  </TBODY>
+
+</TABLE>
+
+
+
+
+
+<div>
+
+	<table width="100%" border="0" align="center" cellpadding="0" cellspacing="0" class="normal">
+
+		<tr>
+
+			<td class="normalTbl-subheader">Session</td>
+
+			<td>202701</td>
+
+				
+
+			<td class="normalTbl-subheader">Class Type</td>
+
+			<td>Full-time</td>			
+
+			<td class="normalTbl-subheader">Faculty</td>
+
+			<td>THP FBF</td>		
+
+					
+
+			<td class="normalTbl-subheader">Campus</td>
+
+			<td>Kampar Campus</td>		
+
+			<td class="normalTbl-subheader">Duration (Weeks)</td>				
+
+			<td>25/01/2027 - 02/05/2027 (14)</td>					
+
+		</tr>
+
+	</table>
+
+</div>
+
+<div id="debugSql"></div>
+
+
+
+<BR>
+
+
+
+
+
+<div align="center">	
+
+	<table id="tblGrid" width="60%" class="normal">			
+
+	<form name="frmParam" action="masterSchedule.jsp" method="POST" onSubmit="return checkUnit();">
+
+		<input type="hidden" name="act" value="view">
+
+		<tr>
+
+			<td  align="left" class="normalTbl-subheader" width="35%">Course</td>
+
+			<td align="left">
+
+				<input type="text" id="reqUnit" name="reqUnit" value="{{UNIT}}" maxlength="15" size="17" class="iform">
+
+				<input type="submit" name="search" value="Search" class="button">
+
+			</td>
+
+		</tr>		
+
+		<tr>
+
+			<td  align="left" class="normalTbl-subheader">Day</td>
+
+			<td align="left">
+
+				<select name="reqDay" class="iform" >
+
+<option value="" selected>Any</option>
+
+<option value="1">Mon</option>
+
+<option value="2">Tue</option>
+
+<option value="3">Wed</option>
+
+<option value="4">Thu</option>
+
+<option value="5">Fri</option>
+
+<option value="6">Sat</option>
+
+<option value="7">Sun</option>
+
+</select>
+
+
+
+			</td>					
+
+		</tr>
+
+		<tr>
+
+			<td  align="left" class="normalTbl-subheader">Duration</td>
+
+			<td align="left">
+
+				From<select name="reqFrom" class="iform" >
+
+<option value="Any" selected>Any</option>
+
+<option value="7:00 AM">7:00 AM</option>
+
+<option value="7:30 AM">7:30 AM</option>
+
+<option value="8:00 AM">8:00 AM</option>
+
+<option value="8:30 AM">8:30 AM</option>
+
+<option value="9:00 AM">9:00 AM</option>
+
+<option value="9:30 AM">9:30 AM</option>
+
+<option value="10:00 AM">10:00 AM</option>
+
+<option value="10:30 AM">10:30 AM</option>
+
+<option value="11:00 AM">11:00 AM</option>
+
+<option value="11:30 AM">11:30 AM</option>
+
+<option value="12:00 PM">12:00 PM</option>
+
+<option value="12:30 PM">12:30 PM</option>
+
+<option value="1:00 PM">1:00 PM</option>
+
+<option value="1:30 PM">1:30 PM</option>
+
+<option value="2:00 PM">2:00 PM</option>
+
+<option value="2:30 PM">2:30 PM</option>
+
+<option value="3:00 PM">3:00 PM</option>
+
+<option value="3:30 PM">3:30 PM</option>
+
+<option value="4:00 PM">4:00 PM</option>
+
+<option value="4:30 PM">4:30 PM</option>
+
+<option value="5:00 PM">5:00 PM</option>
+
+<option value="5:30 PM">5:30 PM</option>
+
+<option value="6:00 PM">6:00 PM</option>
+
+<option value="6:30 PM">6:30 PM</option>
+
+<option value="7:00 PM">7:00 PM</option>
+
+<option value="7:30 PM">7:30 PM</option>
+
+<option value="8:00 PM">8:00 PM</option>
+
+<option value="8:30 PM">8:30 PM</option>
+
+<option value="9:00 PM">9:00 PM</option>
+
+<option value="9:30 PM">9:30 PM</option>
+
+<option value="10:00 PM">10:00 PM</option>
+
+<option value="10:30 PM">10:30 PM</option>
+
+<option value="11:00 PM">11:00 PM</option>
+
+</select>
+
+
+
+				To<select name="reqTo" class="iform" >
+
+<option value="Any" selected>Any</option>
+
+<option value="7:00 AM">7:00 AM</option>
+
+<option value="7:30 AM">7:30 AM</option>
+
+<option value="8:00 AM">8:00 AM</option>
+
+<option value="8:30 AM">8:30 AM</option>
+
+<option value="9:00 AM">9:00 AM</option>
+
+<option value="9:30 AM">9:30 AM</option>
+
+<option value="10:00 AM">10:00 AM</option>
+
+<option value="10:30 AM">10:30 AM</option>
+
+<option value="11:00 AM">11:00 AM</option>
+
+<option value="11:30 AM">11:30 AM</option>
+
+<option value="12:00 PM">12:00 PM</option>
+
+<option value="12:30 PM">12:30 PM</option>
+
+<option value="1:00 PM">1:00 PM</option>
+
+<option value="1:30 PM">1:30 PM</option>
+
+<option value="2:00 PM">2:00 PM</option>
+
+<option value="2:30 PM">2:30 PM</option>
+
+<option value="3:00 PM">3:00 PM</option>
+
+<option value="3:30 PM">3:30 PM</option>
+
+<option value="4:00 PM">4:00 PM</option>
+
+<option value="4:30 PM">4:30 PM</option>
+
+<option value="5:00 PM">5:00 PM</option>
+
+<option value="5:30 PM">5:30 PM</option>
+
+<option value="6:00 PM">6:00 PM</option>
+
+<option value="6:30 PM">6:30 PM</option>
+
+<option value="7:00 PM">7:00 PM</option>
+
+<option value="7:30 PM">7:30 PM</option>
+
+<option value="8:00 PM">8:00 PM</option>
+
+<option value="8:30 PM">8:30 PM</option>
+
+<option value="9:00 PM">9:00 PM</option>
+
+<option value="9:30 PM">9:30 PM</option>
+
+<option value="10:00 PM">10:00 PM</option>
+
+<option value="10:30 PM">10:30 PM</option>
+
+<option value="11:00 PM">11:00 PM</option>
+
+</select>
+
+
+
+			</td>					
+
+		</tr>	
+
+									
+
+	</form>
+
+	</table>		
+
+</div>	
+
+
+
+<div><blockquote>During the pre-registration period, it is highly recommended that you <u>plan
+
+carefully by referring to the programme structure of your programme</u> and <u>seek
+
+the advice and guidance of your <strong>Academic Advisor</strong></u> in registering units for
+
+the following trimester. It is your responsibility to ensure that you fulfil
+
+all requirements and conditions of your programme for graduation.<br></blockquote></div>
+
+
+
+
+
+<BR>
+
+<div id="overviewSector">
+
+
+
+	<table width="100%" border="0" align="center" cellpadding="0" cellspacing="0" class="normal">
+
+		<form name="frmSummary" action="masterSchedulePro.jsp" method="post">
+
+		<input type="hidden" name="act" value="">
+
+		<tr align="center"> 
+
+			<td width="3%" class="normalTbl-subheader">No</td>
+
+			<td width="3%" class="normalTbl-subheader">Type</td>
+
+			<td width="5%" class="normalTbl-subheader">Group</td>
+
+			<td width="5%" class="normalTbl-subheader">Mode</td>
+
+			<td width="5%" class="normalTbl-subheader">Class Size</td>
+
+			<td width="4%" class="normalTbl-subheader">Day</td>
+
+			<td width="14%" class="normalTbl-subheader">Time</td>
+
+			<td width="5%" class="normalTbl-subheader">Hour</td>
+
+			<td width="10%" class="normalTbl-subheader">Week</td>
+
+			<td width="15%" class="normalTbl-subheader">Room</td>		
+
+			<td width="5%" class="normalTbl-subheader">Remark</td>		
+
+		</tr>
+
+{{SCHEDULE_ROWS}}</form>
+
+	</table>
+
+	
+
+
+
+<BR><BR><BR>
+
+</div>
+
+<form name="frmRefresh" action="masterSchedule.jsp" method="get">
+
+	<input type="hidden" name="reqCPage" value="{{PAGE}}">
+
+	<input type="hidden" name="reqUnit" value="{{UNIT}}">
+
+	<input type="hidden" name="reqDay" value="">
+
+	<input type="hidden" name="reqFrom" value="Any">
+
+	<input type="hidden" name="reqTo" value="Any">
+
+</form>
+
+
+
+
+
+
+
+
+
+
+
+<div>
+
+<font color="black" id='notDisplay'>Page Loaded In 0 miliseconds </font>
+
+</div>
+
+
+
+<!-- End Content -->								
+
+							</td>
+
+  						</tr>  								 																
+
+          			</table>            
+
+				</td>
+
+          		<td width="10" rowspan="2" ><img src="{{BASE}}/images/clear.gif" width="10px"></td>
+
+        	</tr>   
+
+		</table>
+
+	</td>
+
+  </tr>
+
+ 
+
+<!--<script src="{{PORTAL}}/publicFunction.js"></script>-->
+
+<tr id="notDisplay">
+
+  <td valign="top" class="footerFont">
+
+	<HR align="center" width="99%" SIZE=1 noShade>
+
+	Copyright &copy; 2026, Universiti Tunku Abdul Rahman. All rights reserved. <br>
+
+	Info Optimized for  Internet Explorer 5.0 and above. Best viewed with 1024 x 768 pixels.<br>
+
+	Terms of Usage
+
+	
+
+	</td>
+
+
+
+  </tr>
+
+</table>
+
+
+
+</BODY></HTML>
+
+ 
